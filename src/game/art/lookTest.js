@@ -1,86 +1,71 @@
-import {
-  PAL, TONE, COLOUR, GREY_BACK, GREY_PLAY, mix, css, makeCanvas, fill, poly, turn, solid, lightFrom,
-  block, book, floor, crate, pot, pawn, pawnShadow, cloud, windowFrame, lampHalo, nightstand,
-  die, pencil, rings, bunting, buildOverlay, buildStamp, stamp, createMatte,
-} from './kit.js'
+import { PAL, COLOUR, GREY_BACK, GREY_NEAR, GREY_PLAY, mix, rng, makeCanvas, floor, pawn, pawnShadow, buildOverlay, buildStamp, stamp, createMatte } from './kit.js'
+import { FAR_DIP, MID_DIP } from './scenery.js'
+import { sky, hills, HILL_FAR, HILL_NEAR, FAR_TREES, canopy, tree, shaft, bigTree, flower, mushroom, fern, blades, leafBranch, owl, FLOWER_TONES } from './forest.js'
 
 const W = 640
 const H = 486
 const M = 48
 const LW = W + M * 2
-const GROUND = 398
-const LAMP = [462, 170]
+const GROUND = 384
 const HOP = 1.5
 const HOP_START = 316
 const HOP_STEP = 17
 const HOP_COUNT = 5
 const HOP_HEIGHT = 34
+const GLINT = mix(PAL.teal, PAL.mist, 0.5)
+
+const FLOWERS = [
+  [-14, 0, 0], [14, 1, 3], [40, 2, 2], [118, 1, 1], [146, 0, 4], [214, 2, 0], [242, 0, 5], [270, 1, 2],
+  [330, 2, 0], [358, 0, 1], [436, 1, 2], [464, 2, 3], [492, 0, 5], [552, 1, 4], [580, 2, 0], [650, 0, 2],
+]
 
 function layer(draw, th) {
   const c = makeCanvas(LW, H)
   const ctx = c.getContext('2d')
-  ctx.translate(M, 0)
-  draw(ctx, th)
+  draw(ctx, th, rng(31))
   return c
 }
 
-function drawSky(ctx, th) {
-  ctx.fillStyle = css(th.ink(PAL.sky))
-  ctx.fillRect(-M, 0, LW, H)
-  cloud(ctx, th, -30, 96, 250, TONE.cloudDark)
-  cloud(ctx, th, 300, 40, 300, TONE.cloudLight)
-  cloud(ctx, th, 520, 300, 220, TONE.cloudDark)
-  cloud(ctx, th, 40, 250, 200, TONE.cloudLight)
-  cloud(ctx, th, 250, 330, 260, TONE.cloudLight)
-  windowFrame(ctx, th, 214, 52, 150, 262)
+function drawSky(ctx, th, r) {
+  sky(ctx, th, LW, H, r)
+  hills(ctx, th, HILL_FAR, LW, H, 250, 70, 120, 0.6)
 }
 
-function drawFar(ctx, th) {
-  const hill = []
-  for (let x = -M; x <= W + M; x += 8) hill.push([x, 344 - 22 * Math.sin((x + 60) / 150)])
-  hill.push([W + M, H], [-M, H])
-  fill(ctx, poly(hill, 0), th.ink(TONE.farMid))
-  if (th.light) lampHalo(ctx, LAMP[0], LAMP[1])
-  nightstand(ctx, th, 384, 240, 172, 150, LAMP[0])
+function drawFar(ctx, th, r) {
+  hills(ctx, th, HILL_NEAR, LW, H, 290, 62, 150, 2.4)
+  tree(ctx, th, 'tall', M + 150, 300, 120, 30, FAR_TREES, FAR_TREES, null, 6)
+  tree(ctx, th, 'broad', M + 470, 300, 110, 34, FAR_TREES, FAR_TREES, null, -8)
+  canopy(ctx, th, FAR_TREES, LW, H, 286, 30, 54, r, FAR_DIP)
 }
 
-function drawBooks(ctx, th) {
-  const tones = [mix(PAL.sky, PAL.indigo, 0.62), TONE.mauve, PAL.indigo, mix(PAL.sky, PAL.indigo, 0.45)]
-  const rows = [[-44, 270, 44, 0, 0], [-22, 224, 34, 1, 1], [-46, 238, 40, 2, 0], [-12, 172, 32, 3, -1]]
-  let y = GROUND + 2
-  for (const [x, w, h, tone, pages] of rows) {
-    y -= h
-    book(ctx, th, x, y, w, h, tones[tone], pages, [0, 3])
+function drawMid(ctx, th, r) {
+  canopy(ctx, th, PAL.teal, LW, H, 336, 28, 50, r, MID_DIP)
+  tree(ctx, th, 'broad', M + 96, 392, 252, 62, PAL.teal, PAL.petrol, GLINT, -18)
+  tree(ctx, th, 'tiered', M + 372, 392, 296, 66, PAL.teal, PAL.petrol, GLINT, 20)
+  tree(ctx, th, 'tall', M + 236, 392, 210, 46, PAL.teal, PAL.petrol, GLINT, 8)
+  if (th.shafts) {
+    shaft(ctx, M + 300, 64, H, 150)
+    shaft(ctx, M + 520, 44, H, 150)
   }
-  const lean = turn([[136, 318], [296, 318], [296, 340], [136, 340]], 216, 329, -1.93)
-  solid(ctx, th, poly(lean, 4), tones[1], null)
 }
 
-function drawBlocks(ctx, th) {
-  const left = lightFrom(1)
-  const right = lightFrom(-1)
-  block(ctx, th, 'box', 140, 350, 50, 50, PAL.sage, left)
-  block(ctx, th, 'box', 144, 304, 44, 46, TONE.plum, left)
-  block(ctx, th, 'dome', 144, 280, 44, 24, PAL.coral, left)
-  block(ctx, th, 'roof', 200, 360, 54, 40, PAL.ochre, left)
-
-  block(ctx, th, 'box', 514, 332, 36, 68, TONE.plum, right)
-  block(ctx, th, 'box', 602, 332, 36, 68, TONE.plum, right)
-  block(ctx, th, 'arch', 506, 284, 140, 50, PAL.ochre, right)
-  block(ctx, th, 'box', 550, 236, 50, 48, PAL.sage, right)
-  block(ctx, th, 'roof', 540, 198, 70, 40, PAL.coral, right)
+function drawNear(ctx, th, r) {
+  canopy(ctx, th, PAL.petrol, LW, H, 374, 15, 28, r)
+  bigTree(ctx, th, M + 590, 396, 330)
 }
 
 function drawGround(ctx, th) {
-  floor(ctx, th, -M, GROUND, LW, H - GROUND)
-  crate(ctx, th, 456, GROUND - 36, 36, 36, lightFrom(1))
+  floor(ctx, th, 0, GROUND, LW, H - GROUND)
+  mushroom(ctx, th, M + 404, GROUND, 20)
+  mushroom(ctx, th, M + 84, GROUND, 15, PAL.mustard)
+  FLOWERS.forEach(([x, kind, tone], i) => flower(ctx, th, M + x, GROUND, kind, FLOWER_TONES[tone], 30 + ((i * 7) % 4) * 6, (kind - 2) * 1.2, th.light ? 0 : 1))
 }
 
 function drawFront(ctx) {
-  die(ctx, 44, 438, 100, 0.13)
-  pencil(ctx, 84, 473, 190, 17, -0.04)
-  rings(ctx, 612, H + 4, 1)
-  bunting(ctx, 396, -10, 706, 26, 46, 5)
+  fern(ctx, M + 34, H + 4, 108, -0.2)
+  fern(ctx, M + 112, H + 8, 78, 0.3)
+  blades(ctx, M + 520, H + 2, 64, 8)
+  leafBranch(ctx, M - 16, -6, 220, 0.28)
 }
 
 const TONGUES = [
@@ -131,17 +116,17 @@ function drawMask(ctx, sprite, t, shift) {
 }
 
 function build() {
-  const set = (back, play) => [
-    { canvas: layer(drawSky, back), drift: 0.08 },
-    { canvas: layer(drawFar, back), drift: 0.25 },
-    { canvas: layer(drawBooks, back), drift: 0.5 },
-    { canvas: layer(drawBlocks, play), drift: 0.85 },
+  const set = (back, near, play) => [
+    { canvas: layer(drawSky, back), drift: 0.05 },
+    { canvas: layer(drawFar, back), drift: 0.15 },
+    { canvas: layer(drawMid, back), drift: 0.35 },
+    { canvas: layer(drawNear, near), drift: 0.65 },
     { canvas: layer(drawGround, play), drift: 1 },
   ]
   const frame = makeCanvas(W, H)
   return {
-    grey: set(GREY_BACK, GREY_PLAY),
-    colour: set(COLOUR, COLOUR),
+    grey: set(GREY_BACK, GREY_NEAR, GREY_PLAY),
+    colour: set(COLOUR, COLOUR, COLOUR),
     front: layer(drawFront, COLOUR),
     frame,
     frameCtx: frame.getContext('2d'),
@@ -213,9 +198,9 @@ export function drawLookTest(ctx, timeSeconds) {
 
   ctx.save()
   ctx.translate(-cam, 0)
-  pot(ctx, COLOUR, 416, GROUND - 32, true, time)
+  owl(ctx, 452, 152, time, { mood: 'smug', vacuum: true, facing: -1 })
   pawnShadow(ctx, hop.x, GROUND, hop.lift)
-  pawn(ctx, hop.x, GROUND - hop.lift, hop.squash, hop.face, time, 1, hop.tilt)
+  pawn(ctx, hop.x, GROUND - hop.lift, hop.squash, hop.face, time, 'happy', 'pawn', hop.tilt)
   ctx.restore()
 
   ctx.drawImage(scene.front, -M - cam * 1.5, 0)

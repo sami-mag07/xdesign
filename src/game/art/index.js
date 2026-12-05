@@ -1,65 +1,57 @@
 import {
-  PAL, COLOUR, GREY_BACK, GREY_PLAY, css, rng, makeCanvas, block, book, ground, pile, blocks, books, shelf,
-  crate, pot, pawn, pawnShadow, villain, die, pencil, rings, bunting, buildOverlay, createMatte,
+  PAL, TONE, COLOUR, GREY_BACK, GREY_NEAR, GREY_PLAY, DUSK, NIGHT, NIGHT_GREY_BACK, NIGHT_GREY_NEAR, NIGHT_GREY_PLAY, blend,
+  css, rng, makeCanvas, fill, box, disc, ground, pile, crate, pawn, pawnShadow, buildOverlay, createMatte,
 } from './kit.js'
-import { drawSkyLayer, drawFarLayer, drawBooksLayer } from './scenery.js'
+import {
+  bigTree, flower, flowerHead, flowerPose, mushroom, plank, cloudPlatform, towerCrane, hut, bucket, owl, animal, driftLeaf, FLOWER_TONES,
+} from './forest.js'
+import { drawSkyLayer, drawFarLayer, drawMidLayer, drawNearLayer, drawFrontLayer, drawCloseLayer } from './scenery.js'
 import { createPaintMask } from './mask.js'
 
 const VIEW_W = 640
 const VIEW_H = 486
-const DRIFT = { sky: 0.08, far: 0.25, books: 0.5, front: 1.45 }
-const FLOOD_TIME = 2
-const END_FLOOD_TIME = 3
+const DRIFT = { sky: 0.05, far: 0.15, mid: 0.35, near: 0.65, front: 1.45, close: 2 }
+const SWAY = { far: 0.003, mid: 0.006, near: 0.008, front: 0.014 }
+const HORIZON = 392
+const STROKE_WIDTH = 9
+const HUT_BOX = { w: 168, h: 112 }
+const STARS = 46
+const FIREFLIES = 9
+const LEAVES = 3
 const DRAIN_REACH = 900
 const POP_TIME = 0.45
-const TRAIL_WIDTH = 1.8
 const HIGH_LANDING = 0.5
-const SPLASH = [PAL.coral, PAL.amber, PAL.sage]
+const FLOWER_BOX = 32
+const FLOWER_PATCH = 52
+const OWL_BOX = { w: 64, h: 72 }
+const FLOOD_DARK = 0.5
+const FLOOD_CLEAR = 1.3
+const CREATIVE_DIM = 0.3
+const ANIMALS = [['rabbit', -150], ['fox', -84], ['bird', 78], ['rabbit', 132]]
 
 const ease = t => t * t * (3 - 2 * t)
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 
+const flowerTone = i => FLOWER_TONES[(i * 7 + 3) % FLOWER_TONES.length]
+const flowerHeight = i => 30 + ((i * 7) % 4) * 6
+const toneOf = (value, fallback) => {
+  if (Array.isArray(value)) return value
+  if (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) return [1, 3, 5].map(k => parseInt(value.slice(k, k + 2), 16))
+  return fallback
+}
+const flowerSpot = f => ({ x: f.x + (f.w ?? FLOWER_BOX) / 2, base: f.y + (f.h ?? FLOWER_BOX) })
+
 const COLOUR_SOURCES = {
-  paint(mask, event) {
-    mask.dab(event.x, event.y - 8, (event.r ?? 16) * TRAIL_WIDTH)
+  paint(mask, event, flowers) {
+    const f = flowers.find(item => item.id === event.id)
+    if (!f) return false
+    const spot = flowerSpot(f)
+    mask.grow({ x: spot.x, y: spot.base - 22, r: FLOWER_PATCH, time: 0.5 })
+    return true
   },
-  pot(mask, event, level) {
-    const zone = (level.zones ?? []).find(z => z.pot === event.id)
-    if (zone) mask.spread({ x: event.x, x0: zone.x0, x1: zone.x1, time: FLOOD_TIME })
-    else mask.grow({ x: event.x, y: event.y, r: event.r ?? 220, time: FLOOD_TIME })
-  },
 }
 
-function drawFront(ctx, th, width) {
-  const r = rng(51)
-  let i = 0
-  for (let x = 40; x < width; x += 640 + r() * 260, i++) {
-    if (i % 2 === 0) {
-      die(ctx, x, 474, 70, 0.13 + (r() - 0.5) * 0.3)
-      pencil(ctx, x + 30, 480, 150, 13, -0.03)
-    } else {
-      rings(ctx, x, VIEW_H + 4, 0.5)
-    }
-  }
-  let x = -60 + r() * 80
-  let gapBefore = true
-  while (x < width) {
-    const reach = 230 + r() * 90
-    const skip = !gapBefore && r() < 0.3
-    if (!skip) bunting(ctx, x, -8, x + reach, -8, 34 + r() * 16, 4 + ((reach / 80) | 0))
-    gapBefore = skip
-    x += reach
-  }
-}
-
-const SOLID_ORDER = ['floor', 'books', 'blocks', 'shelf']
-const SOLID_DRAW = { floor: ground, books, blocks, shelf }
-
-function kindOf(s, level) {
-  if (SOLID_DRAW[s.kind]) return s.kind
-  if (s.kind) return 'blocks'
-  return s.y + s.h >= (level.height ?? VIEW_H) - 8 ? 'floor' : 'blocks'
-}
+const SOLID_FLOOR_GAP = 8
 
 function openTops(s, solids) {
   let spans = [[s.x, s.x + s.w]]
@@ -76,22 +68,62 @@ function openTops(s, solids) {
   return spans.map(([a, b]) => ({ x: a, w: b - a, openLeft: !walled(a - 1), openRight: !walled(b + 1) }))
 }
 
-function drawSolids(ctx, th, level) {
-  for (const kind of SOLID_ORDER) {
-    for (const s of level.solids) {
-      if (kindOf(s, level) === kind) SOLID_DRAW[kind](ctx, th, s.x, s.y, s.w, s.h)
+function drawPlay(ctx, th, level) {
+  const worldH = level.height ?? VIEW_H
+  const treeX = level.tree?.x ?? (level.bucket ? level.bucket.x + 120 : null)
+  if (treeX !== null) bigTree(ctx, th, treeX, (level.tree?.y ?? (level.bucket ? level.bucket.y + 32 : 384)) + 12, 330)
+  for (const s of level.solids) {
+    const grounded = s.y + s.h >= worldH - SOLID_FLOOR_GAP
+    ctx.save()
+    if (!grounded) {
+      ctx.beginPath()
+      box(s.x, s.y, s.w, s.h, Math.min(12, s.h / 2))(ctx)
+      ctx.clip()
     }
+    ground(ctx, th, s.x, s.y, s.w, s.h)
+    ctx.restore()
   }
   for (const s of level.solids) {
-    const thick = kindOf(s, level) === 'floor' ? 13 : 7
-    for (const top of openTops(s, level.solids)) pile(ctx, th, top.x, s.y, top.w, thick, top.openLeft, top.openRight)
+    const thick = s.h >= 48 ? 13 : 8
+    for (const top of openTops(s, level.solids)) {
+      pile(ctx, th, top.x, s.y, top.w, thick, top.openLeft, top.openRight)
+      if (s.h < 48) continue
+      for (let cell = Math.ceil(top.x / 290); cell * 290 + 40 < top.x + top.w; cell++) {
+        const x = cell * 290 + 24 + ((cell * 53) % 90)
+        if (x > top.x + 14 && x < top.x + top.w - 14) mushroom(ctx, th, x, s.y, 13 + ((cell * 7) % 6), cell % 2 ? PAL.coral : PAL.mustard)
+      }
+    }
   }
 }
 
 function drawBody(ctx, th, b) {
-  if (b.kind === 'block') block(ctx, th, 'box', b.x, b.y, b.w, b.h, PAL.ochre, [0, 3])
-  else if (b.kind === 'book') book(ctx, th, b.x, b.y, b.w, b.h, PAL.coral, 1, [0, 3], PAL.cream)
-  else crate(ctx, th, b.x, b.y, b.w, b.h)
+  if (b.kind === 'plank') plank(ctx, th, b.x, b.y, b.w, b.h)
+  else if (b.kind === 'cloud') cloudPlatform(ctx, th, b.x, b.y, b.w, b.h)
+  else if (b.kind !== 'crane') crate(ctx, th, b.x, b.y, b.w, b.h)
+}
+
+function drawBrush(ctx, x, y, size, angle, paint, glow, time) {
+  ctx.save()
+  ctx.translate(x, y)
+  if (glow) {
+    ctx.fillStyle = css(PAL.cream, 0.4 + 0.1 * Math.sin(time * 2.4))
+    ctx.beginPath()
+    ctx.arc(0, 0, 9, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.rotate(angle)
+  ctx.scale(size, size)
+  fill(ctx, box(-3.5, -44, 7, 24, 3.5), TONE.wood)
+  fill(ctx, box(-4.5, -22, 9, 8, 2), TONE.metal)
+  ctx.fillStyle = paint
+  ctx.beginPath()
+  ctx.moveTo(-5, -15)
+  ctx.lineTo(5, -15)
+  ctx.quadraticCurveTo(5, -6, 0, 0)
+  ctx.quadraticCurveTo(-5, -6, -5, -15)
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
 }
 
 function layerCanvas(width, height, draw, th) {
@@ -100,22 +132,47 @@ function layerCanvas(width, height, draw, th) {
   return c
 }
 
+export function drawCharacter(ctx, id, x, y, scale = 1, mood = 'neutral') {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(scale, scale)
+  pawn(ctx, 0, 0, 1, 1, performance.now() / 1000, mood, id)
+  ctx.restore()
+}
+
 export function createRenderer({ level }) {
   const worldW = level.width
   const worldH = level.height ?? VIEW_H
   const span = Math.max(0, worldW - VIEW_W)
   const widthFor = drift => Math.ceil(VIEW_W + span * drift) + 2
 
-  const build = (back, play) => ({
-    sky: layerCanvas(widthFor(DRIFT.sky), VIEW_H, drawSkyLayer, back),
+  const build = (back, near, play, skyTheme = back) => ({
+    sky: layerCanvas(widthFor(DRIFT.sky), VIEW_H, drawSkyLayer, skyTheme),
     far: layerCanvas(widthFor(DRIFT.far), VIEW_H, drawFarLayer, back),
-    books: layerCanvas(widthFor(DRIFT.books), VIEW_H, drawBooksLayer, back),
-    play: layerCanvas(worldW, worldH, (ctx, th) => drawSolids(ctx, th, level), play),
+    mid: layerCanvas(widthFor(DRIFT.mid), VIEW_H, drawMidLayer, back),
+    near: layerCanvas(widthFor(DRIFT.near), VIEW_H, drawNearLayer, near),
+    play: layerCanvas(worldW, worldH, (ctx, th) => drawPlay(ctx, th, level), play),
     theme: play,
+    back,
   })
-  const grey = build(GREY_BACK, GREY_PLAY)
-  const colour = build(COLOUR, COLOUR)
-  const front = layerCanvas(widthFor(DRIFT.front), VIEW_H, drawFront, COLOUR)
+  const grey = build(GREY_BACK, GREY_NEAR, GREY_PLAY)
+  const colour = build(COLOUR, COLOUR, COLOUR)
+  const front = layerCanvas(widthFor(DRIFT.front), VIEW_H, drawFrontLayer, COLOUR)
+  const close = layerCanvas(widthFor(DRIFT.close), VIEW_H, drawCloseLayer, COLOUR)
+  const greySky = c => GREY_BACK.ink(c)
+  let nightSets = null
+  const nightSet = () => {
+    if (!nightSets) {
+      nightSets = {
+        grey: build(NIGHT_GREY_BACK, NIGHT_GREY_NEAR, NIGHT_GREY_PLAY, { ...NIGHT_GREY_BACK, greySky }),
+        colour: build(NIGHT, NIGHT, NIGHT),
+        dusk: layerCanvas(widthFor(DRIFT.sky), VIEW_H, drawSkyLayer, DUSK),
+      }
+    }
+    return nightSets
+  }
+  if (level.night || level.hut) nightSet()
+  const stars = Array.from({ length: STARS }, (_, i) => ({ x: (i * 197.3) % (VIEW_W + 40), y: 8 + ((i * 83.7) % 210), r: 1 + (i % 3) * 0.6, phase: i * 1.7 }))
   const overlay = buildOverlay(VIEW_W, VIEW_H)
   const matte = createMatte(VIEW_W, VIEW_H)
   const frame = makeCanvas(VIEW_W, VIEW_H)
@@ -126,13 +183,17 @@ export function createRenderer({ level }) {
   matte.resolve(0, 0)
   fctx.drawImage(matte.matte, 0, 0)
   fctx.drawImage(matte.seam, 0, 0)
+  mask.fill()
 
-  let mode = null
+  let cover = 'full'
   let lastTime = null
   let drainJob = null
-  let load = 0
-  let endStarted = false
+  let floodAt = null
+  let flooded = false
+  let owlLast = null
   const pops = new Map()
+  const blooms = new Map()
+  let craneSeen = null
   const puffs = []
   const noise = rng(77)
 
@@ -143,65 +204,57 @@ export function createRenderer({ level }) {
     }
   }
 
-  function handle(event, state) {
+  function handle(event, state, flowers) {
     const source = COLOUR_SOURCES[event.type]
-    if (source) {
-      source(mask, event, level)
-      if (mode !== 'full') mode = 'mixed'
-    }
+    if (source && source(mask, event, flowers) && cover !== 'full') cover = 'mixed'
     if (event.type === 'drain') {
       drainJob = { t: 0, time: Math.max(0.1, event.r ?? 5) }
-      mode = 'mixed'
-    } else if (event.type === 'land' && !event.id) {
-      if ((event.r ?? 0) >= HIGH_LANDING) dust(event.x, event.y, event.r > 0.8 ? 3 : 2)
-    } else if (event.type === 'return') {
-      pops.set(event.id, state.time)
+      cover = 'mixed'
+    } else if (event.type === 'flood') {
+      floodAt = state.time
+    } else if ((event.type === 'land' || event.type === 'hop') && !event.id) {
+      if (event.type === 'land' && (event.r ?? 0) >= HIGH_LANDING) dust(event.x, event.y, event.r > 0.8 ? 3 : 2)
+      flowers.forEach((f, i) => {
+        const dx = flowerSpot(f).x - event.x
+        const b = blooms.get(f.id ?? i)
+        if (b && Math.abs(dx) < 44) b.kickSpeed += (dx < 0 ? -1 : 1) * (event.type === 'land' ? 70 : 36)
+      })
+    } else if (event.type === 'return' || event.type === 'crane') {
+      if (event.id) pops.set(event.id, state.time)
+      if (event.type === 'crane') for (const b of state.bodies ?? []) if (b.kind === 'crane') pops.set(b.id, state.time)
       dust(event.x, event.y, 3)
     } else if (event.type === 'respawn') {
       dust(event.x, event.y, 2)
     }
   }
 
-  function update(state, dt) {
-    for (const event of state.events) handle(event, state)
+  function update(state, dt, flowers, bird) {
+    for (const event of state.events ?? []) handle(event, state, flowers)
 
-    if (state.phase === 'end' && !endStarted) {
-      endStarted = true
-      const p = state.player
-      const cx = p.x + p.w / 2
-      if (mode !== 'full') mode = 'mixed'
-      mask.grow({
-        x: cx,
-        y: p.y,
-        r: Math.max(cx, worldW - cx) + worldH,
-        time: END_FLOOD_TIME,
-        then: () => {
-          mask.fill()
-          mode = 'full'
-        },
-      })
+    if (floodAt !== null && !flooded && (state.dark !== undefined || state.time - floodAt >= FLOOD_DARK)) {
+      flooded = true
+      mask.cancel()
+      mask.fill()
+      cover = 'full'
     }
 
     if (drainJob) {
       drainJob.t += dt
       const k = clamp(drainJob.t / drainJob.time, 0, 1)
-      const vx = state.villain.x + 20
-      const vy = state.villain.y + 20
-      load = k
       mask.cancel()
       mask.clear()
-      if (k >= 1) {
+      if (k >= 1 || !bird) {
         drainJob = null
-        mode = 'empty'
+        cover = 'empty'
       } else {
-        const radius = DRAIN_REACH * (1 - ease(k))
-        mask.disc(vx, vy, radius)
-        if (noise() < 0.5) {
-          const a = noise() * Math.PI * 2
-          const d = Math.min(radius, 120 + noise() * 200)
-          puffs.push({ x: vx + Math.cos(a) * d, y: vy + Math.sin(a) * d, vx: 0, vy: 0, life: 0, max: 0.8, r: 2.5 + noise() * 2, tone: SPLASH[(noise() * 3) | 0], pull: state.villain })
-        }
+        mask.disc(bird.x, bird.y, DRAIN_REACH * (1 - ease(k)))
       }
+    }
+
+    if (bird?.vacuum && noise() < 0.5) {
+      const a = noise() * Math.PI * 2
+      const d = 70 + noise() * 190
+      puffs.push({ x: bird.x + Math.cos(a) * d, y: bird.y + Math.sin(a) * d, vx: 0, vy: 0, life: 0, max: 0.7, r: 2.5 + noise() * 2, tone: FLOWER_TONES[(noise() * 5) | 0], pull: bird })
     }
 
     mask.update(dt)
@@ -215,8 +268,8 @@ export function createRenderer({ level }) {
       }
       if (d.pull) {
         const k = d.life / d.max
-        d.x += (d.pull.x + 48 - d.x) * k * 0.22
-        d.y += (d.pull.y + 46 - d.y) * k * 0.22
+        d.x += (d.pull.x + d.pull.facing * 58 - d.x) * k * 0.22
+        d.y += (d.pull.y + 36 - d.y) * k * 0.22
       } else {
         d.x += d.vx * dt
         d.y += d.vy * dt
@@ -230,68 +283,236 @@ export function createRenderer({ level }) {
       if (x >= o.x && x <= o.x + o.w && o.y >= feet - 2 && o.y < best) best = o.y
     }
     level.solids.forEach(test)
-    state.bodies.forEach(test)
+    ;(state.bodies ?? []).forEach(test)
     return best
   }
 
-  function drawWorld(ctx, set, state, camX, camY) {
-    const back = (canvas, drift) => {
-      const sx = clamp(camX * drift, 0, canvas.width - VIEW_W)
-      ctx.drawImage(canvas, sx, 0, VIEW_W, VIEW_H, 0, 0, VIEW_W, VIEW_H)
+  function popped(ctx, b, time, draw) {
+    const since = pops.has(b.id) ? time - pops.get(b.id) : 1
+    if (since >= POP_TIME) {
+      draw()
+      return
     }
-    back(set.sky, DRIFT.sky)
-    back(set.far, DRIFT.far)
-    back(set.books, DRIFT.books)
-    ctx.drawImage(set.play, -camX, -camY)
+    const k = since / POP_TIME
+    const scale = 1 - 0.45 * Math.exp(-5 * k) * Math.cos(k * Math.PI * 2.5)
     ctx.save()
-    ctx.translate(-camX, -camY)
-    for (const b of state.bodies) {
-      if (b.x + b.w < camX - 8 || b.x > camX + VIEW_W + 8) continue
-      const since = pops.has(b.id) ? state.time - pops.get(b.id) : 1
-      if (since >= POP_TIME) {
-        drawBody(ctx, set.theme, b)
-        continue
-      }
-      const k = since / POP_TIME
-      const scale = 1 - 0.45 * Math.exp(-5 * k) * Math.cos(k * Math.PI * 2.5)
-      ctx.save()
-      ctx.translate(b.x + b.w / 2, b.y + b.h)
-      ctx.scale(scale, scale)
-      ctx.translate(-b.x - b.w / 2, -b.y - b.h)
-      drawBody(ctx, set.theme, b)
-      ctx.restore()
+    ctx.translate(b.x + b.w / 2, b.y + b.h)
+    ctx.scale(scale, scale)
+    ctx.translate(-b.x - b.w / 2, -b.y - b.h)
+    draw()
+    ctx.restore()
+  }
+
+  function bloom(f, i, time) {
+    let b = blooms.get(f.id ?? i)
+    if (!b) {
+      b = { droop: 0, speed: 0, at: time, kick: 0, kickSpeed: 0 }
+      blooms.set(f.id ?? i, b)
+    }
+    const dt = clamp(time - b.at, 0, 0.05)
+    b.at = time
+    const target = cover === 'full' || f.painted ? 0 : 1
+    b.speed += ((target - b.droop) * 90 - b.speed * 9) * dt
+    b.droop += b.speed * dt
+    b.kickSpeed += (-b.kick * 120 - b.kickSpeed * 7) * dt
+    b.kick += b.kickSpeed * dt
+    return b
+  }
+
+  function drawStrokes(ctx, f, i, pose) {
+    const h = flowerHeight(i)
+    const spot = flowerSpot(f)
+    const rest = flowerPose(spot.x, spot.base, i, h, 0, 1)
+    ctx.save()
+    ctx.translate(pose.x, pose.y)
+    ctx.rotate(pose.rot)
+    ctx.beginPath()
+    flowerHead(ctx, i)
+    ctx.clip()
+    ctx.rotate(-rest.rot)
+    ctx.translate(-rest.x, -rest.y)
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = STROKE_WIDTH
+    for (const line of f.strokes) {
+      const points = line.points ?? line
+      if (!points?.length) continue
+      ctx.strokeStyle = css(toneOf(line.color, flowerTone(i)))
+      ctx.beginPath()
+      points.forEach((p, k) => {
+        const px = f.x + (p.x ?? p[0])
+        const py = f.y + (p.y ?? p[1])
+        if (k) ctx.lineTo(px, py)
+        else ctx.moveTo(px, py)
+      })
+      if (points.length === 1) ctx.lineTo(f.x + (points[0].x ?? points[0][0]) + 0.1, f.y + (points[0].y ?? points[0][1]))
+      ctx.stroke()
     }
     ctx.restore()
   }
 
-  function draw(ctx, state) {
-    if (mode === null) {
-      mode = state.phase === 'intro' ? 'full' : 'empty'
-      if (mode === 'full') mask.fill()
+  function drawFlowers(ctx, th, state, flowers, camX, openOnly = false) {
+    flowers.forEach((f, i) => {
+      const spot = flowerSpot(f)
+      if ((openOnly && f.painted) || spot.x < camX - 40 || spot.x > camX + VIEW_W + 80) return
+      const b = bloom(f, i, state.time)
+      const sway = Math.sin(state.time * 1.3 + i * 1.9) * 1.8 + b.kick
+      const own = f.strokes?.length ? toneOf(f.strokes[0].color, flowerTone(i)) : toneOf(f.color, flowerTone(i))
+      const pose = flower(ctx, th, spot.x, spot.base, i, f.painted ? own : flowerTone(i), flowerHeight(i), sway, clamp(b.droop, -0.15, 1))
+      if (f.strokes?.length && (f.painted ? th.light : !th.light)) drawStrokes(ctx, f, i, pose)
+    })
+  }
+
+  function drawWorld(ctx, set, state, flowers, camX, camY) {
+    const night = clamp(state.night ?? 0, 0, 1)
+    const after = night > 0 ? nightSet()[set === grey ? 'grey' : 'colour'] : null
+    const theme = after ? blend(set.theme, after.theme, night) : set.theme
+    const back = (name, drift, sway = 0, phase = 0) => {
+      const lean = sway * Math.sin(state.time * 0.6 + phase)
+      ctx.save()
+      if (lean) ctx.transform(1, 0, lean, 1, -lean * (HORIZON - camY), 0)
+      ctx.drawImage(set[name], -camX * drift, -camY)
+      if (after) {
+        ctx.globalAlpha = night
+        ctx.drawImage(after[name], -camX * drift, -camY)
+        ctx.globalAlpha = 1
+      }
+      ctx.restore()
     }
+    ctx.fillStyle = css(theme.ink(TONE.earthLow))
+    ctx.fillRect(-VIEW_W, -VIEW_H, VIEW_W * 3, VIEW_H * 3)
+    ctx.fillStyle = css(set.back.ink(PAL.sky))
+    ctx.fillRect(-VIEW_W, -VIEW_H, VIEW_W * 3, VIEW_H - camY + 200)
+    if (after && set === colour) {
+      const dusk = clamp(night * 2, 0, 1)
+      const deep = clamp(night * 2 - 1, 0, 1)
+      ctx.drawImage(set.sky, -camX * DRIFT.sky, -camY)
+      ctx.globalAlpha = dusk
+      ctx.drawImage(nightSet().dusk, -camX * DRIFT.sky, -camY)
+      ctx.globalAlpha = deep
+      ctx.drawImage(after.sky, -camX * DRIFT.sky, -camY)
+      ctx.globalAlpha = 1
+    } else {
+      back('sky', DRIFT.sky)
+    }
+    if (night > 0.6) {
+      const show = (night - 0.6) / 0.4
+      for (const star of stars) {
+        ctx.fillStyle = css(PAL.cream, show * (0.6 + 0.3 * Math.sin(state.time * 1.1 + star.phase)))
+        ctx.beginPath()
+        ctx.arc(star.x - ((camX * 0.02) % 40), star.y - camY, star.r, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
+    back('far', DRIFT.far, SWAY.far, 0)
+    back('mid', DRIFT.mid, SWAY.mid, 1.9)
+    back('near', DRIFT.near, SWAY.near, 3.4)
+    back('play', 1)
+    ctx.save()
+    ctx.translate(-camX, -camY)
+    if (level.hut) {
+      const base = level.hut.y + (level.hut.h ?? HUT_BOX.h)
+      hut(ctx, theme, level.hut.x, base, level.hut.w ?? HUT_BOX.w, level.hut.h ?? HUT_BOX.h, clamp(night * 1.6 - 0.3, 0, 1))
+    }
+    drawFlowers(ctx, theme, state, flowers, camX)
+    for (const b of state.bodies ?? []) {
+      if (b.held || b.x + b.w < camX - 300 || b.x > camX + VIEW_W + 300) continue
+      if (b.kind === 'crane') drawCrane(ctx, theme, b, state)
+      else popped(ctx, b, state.time, () => drawBody(ctx, theme, b))
+    }
+    ctx.restore()
+  }
+
+  function drawCrane(ctx, th, b, state) {
+    if (craneSeen === null || state.time - craneSeen.last > 1) craneSeen = { at: state.time, last: state.time, ground: groundBelow(state, b.x + b.w / 2 + 150, state.camera.y) }
+    craneSeen.last = state.time
+    const slide = 1 - ease(clamp((state.time - craneSeen.at) / 0.6, 0, 1))
+    const cx = b.x + b.w / 2
+    const side = cx + 150 < worldW - 60 ? 1 : -1
+    ctx.save()
+    ctx.translate(side * slide * 420, 0)
+    towerCrane(ctx, th, { mastX: cx + side * 150, groundY: Math.min(craneSeen.ground, worldH), jibY: state.camera.y + 64, trolleyX: cx - side * slide * 420, hookY: Math.max(state.camera.y + 96, b.y + b.h) })
+    ctx.restore()
+  }
+
+  function drawCreative(ctx, state, flowers, theme) {
+    const pulse = 0.3 + 0.08 * Math.sin(state.time * 2.4)
+    for (const b of state.bodies ?? []) {
+      if (!b.movable || b.held) continue
+      fill(ctx, box(b.x - 5, b.y - 5, b.w + 10, b.h + 10, 9), PAL.cream, pulse)
+      drawBody(ctx, theme, b)
+    }
+    flowers.forEach((f, i) => {
+      if (f.painted) return
+      const spot = flowerSpot(f)
+      const b = bloom(f, i, state.time)
+      const droop = clamp(b.droop, -0.15, 1)
+      const dir = i % 2 ? 1 : -1
+      const h = flowerHeight(i)
+      fill(ctx, disc(spot.x + dir * droop * h * 0.34, spot.base - h + droop * h * 0.34, 19), PAL.cream, pulse * 0.8)
+    })
+    drawFlowers(ctx, theme, state, flowers, state.camera.x - 40, true)
+  }
+
+  function draw(ctx, state) {
+    const flowers = state.flowers ?? level.flowers ?? []
+    const rawOwl = state.owl ?? state.villain
+    const player = state.player
+    let bird = null
+    if (rawOwl && rawOwl.visible !== false) {
+      const x = rawOwl.x + (rawOwl.w ?? OWL_BOX.w) / 2
+      const y = rawOwl.y + (rawOwl.h ?? OWL_BOX.h) / 2
+      const step = lastTime === null ? 0 : clamp(state.time - lastTime, 0, 0.1)
+      if (owlLast && step > 0) {
+        owlLast.vx += ((x - owlLast.x) / step - owlLast.vx) * 0.2
+        owlLast.vy += ((y - owlLast.y) / step - owlLast.vy) * 0.2
+        owlLast.x = x
+        owlLast.y = y
+      } else if (!owlLast) {
+        owlLast = { x, y, vx: 0, vy: 0 }
+      }
+      const speed = Math.hypot(owlLast.vx, owlLast.vy)
+      const toPlayer = player.x + player.w / 2 < x ? -1 : 1
+      bird = { x, y, vx: owlLast.vx, vy: owlLast.vy, vacuum: !!rawOwl.vacuum, mood: rawOwl.mood ?? 'smug', facing: !rawOwl.vacuum && speed > 40 ? Math.sign(owlLast.vx) || 1 : toPlayer, perched: state.beat === 'colour' && speed < 8 && !rawOwl.vacuum }
+    } else {
+      owlLast = null
+    }
+
     const dt = lastTime === null ? 0 : clamp(state.time - lastTime, 0, 0.1)
     lastTime = state.time
-    update(state, dt)
+    update(state, dt, flowers, bird)
 
-    const camX = Math.round(state.camera.x)
-    const camY = Math.round(state.camera.y)
+    const zoom = clamp(state.camera.zoom ?? 1, 0.25, 4)
+    const shake = Math.max(0, state.camera.shake ?? 0)
+    const viewW = VIEW_W / zoom
+    const viewH = VIEW_H / zoom
+    const viewX = worldW >= viewW ? clamp(state.camera.x, 0, worldW - viewW) : (worldW - viewW) / 2
+    const viewY = worldH >= viewH ? clamp(state.camera.y, 0, worldH - viewH) : worldH - viewH
+    const snap = zoom === 1 ? Math.round : v => v
+    const camX = snap(viewX + viewW / 2 - VIEW_W / 2)
+    const camY = snap(viewY + viewH / 2 - VIEW_H / 2)
+    const scale = zoom * (1 + (shake * 2) / 480)
+    const creative = state.mode === 'creative'
 
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.globalAlpha = 1
     ctx.globalCompositeOperation = 'source-over'
+    ctx.fillStyle = css(PAL.ink)
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H)
+    ctx.setTransform(scale, 0, 0, scale, (VIEW_W / 2) * (1 - scale) + Math.sin(state.time * 83) * shake, (VIEW_H / 2) * (1 - scale) + Math.cos(state.time * 97) * shake)
 
-    if (mode === 'full') {
-      drawWorld(ctx, colour, state, camX, camY)
+    if (cover === 'full') {
+      drawWorld(ctx, colour, state, flowers, camX, camY)
     } else {
-      drawWorld(ctx, grey, state, camX, camY)
-      if (mode === 'mixed') {
+      drawWorld(ctx, grey, state, flowers, camX, camY)
+      if (cover === 'mixed') {
         const m = matte.ctx
         const k = mask.scale
         m.clearRect(0, 0, VIEW_W, VIEW_H)
-        m.drawImage(mask.canvas, -camX / k, -camY / k, mask.canvas.width, mask.canvas.height, 0, 0, mask.canvas.width * k, mask.canvas.height * k)
+        m.drawImage(mask.canvas, 0, 0, mask.canvas.width, mask.canvas.height, -camX, -camY, mask.canvas.width * k, mask.canvas.height * k)
         if (matte.resolve(camX, camY)) {
-          drawWorld(fctx, colour, state, camX, camY)
+          drawWorld(fctx, colour, state, flowers, camX, camY)
           fctx.globalCompositeOperation = 'destination-in'
           fctx.drawImage(matte.matte, 0, 0)
           fctx.globalCompositeOperation = 'source-over'
@@ -301,19 +522,40 @@ export function createRenderer({ level }) {
       }
     }
 
+    const night = clamp(state.night ?? 0, 0, 1)
+    const theme = cover === 'full' ? blend(COLOUR, NIGHT, night) : blend(GREY_PLAY, NIGHT_GREY_PLAY, night)
+    const shown = player.visible !== false
+    const px = player.x + player.w / 2
+    const feet = player.y + player.h
+    const cursor = state.cursor?.visible ? state.cursor : null
+    const paint = css(toneOf(cursor?.color ?? state.palette?.color ?? state.brush?.color, PAL.coral))
+
     ctx.save()
     ctx.translate(-camX, -camY)
-    for (const p of state.pots) {
-      if (p.x + 48 > camX && p.x - 16 < camX + VIEW_W) pot(ctx, COLOUR, p.x, p.y, !p.done, state.time)
+    if (state.bucket?.visible) bucket(ctx, COLOUR, state.bucket.x, state.bucket.y, state.time)
+    if (flooded && state.bucket) {
+      const base = state.bucket.y + 32
+      for (const [kind, dx] of ANIMALS) animal(ctx, kind, state.bucket.x + 16 + dx, base, state.time)
     }
 
-    const p = state.player
-    const px = p.x + p.w / 2
-    const feet = p.y + p.h
-    const floorY = p.onGround ? feet : groundBelow(state, px, feet)
-    if (floorY < worldH + 100) pawnShadow(ctx, px, floorY, floorY - feet)
-    const tilt = p.onGround ? 0 : clamp(p.vx / 200, -1, 1) * 0.08
-    pawn(ctx, px, feet, clamp(p.squash, 0.5, 1.5), p.facing < 0 ? -1 : 1, state.time, -1, tilt)
+    const floorY = player.onGround ? feet : groundBelow(state, px, feet)
+    if (shown && floorY < worldH + 100) pawnShadow(ctx, px, floorY, floorY - feet)
+    const tilt = player.onGround ? 0 : clamp(player.vx / 200, -1, 1) * 0.08
+    const facing = creative && cursor ? (cursor.x < px ? -1 : 1) : player.facing < 0 ? -1 : 1
+    const squash = clamp(player.squash ?? 1, 0.5, 1.5)
+    if (shown) pawn(ctx, px, feet, squash, facing, state.time, player.mood ?? 'neutral', player.character ?? 'pawn', tilt)
+    if (shown && creative) drawBrush(ctx, px + facing * 12, feet - 15 * squash, 0.5, facing * 0.5, paint, false, state.time)
+
+    if (night > 0.6) {
+      const show = (night - 0.6) / 0.4
+      for (let i = 0; i < FIREFLIES; i++) {
+        const fx = camX + ((i * 173.1 + state.time * (6 + (i % 3) * 3)) % (VIEW_W + 60)) - 30
+        const fy = camY + 250 + ((i * 61.3) % 120) + Math.sin(state.time * 0.9 + i * 2.1) * 14
+        const lit = show * (0.55 + 0.45 * Math.sin(state.time * 1.4 + i * 1.3))
+        fill(ctx, disc(fx, fy, 5.5), PAL.mustard, 0.22 * lit)
+        fill(ctx, disc(fx, fy, 2), [255, 236, 150], lit)
+      }
+    }
 
     for (const d of puffs) {
       const k = d.life / d.max
@@ -322,15 +564,61 @@ export function createRenderer({ level }) {
       ctx.arc(d.x, d.y, d.r * (d.soft ? 1 + k * 0.8 : 1 - k * 0.5), 0, Math.PI * 2)
       ctx.fill()
     }
-
-    if (state.villain?.visible) {
-      const leaving = state.phase === 'end' ? clamp(1 - state.phaseTime / 3, 0, 1) : 1
-      villain(ctx, state.villain.x + 20, state.villain.y + 20, state.time, load * leaving)
-    }
+    if (bird) owl(ctx, bird.x, bird.y, state.time, bird)
     ctx.restore()
 
-    const fx = clamp(camX * DRIFT.front, 0, front.width - VIEW_W)
-    ctx.drawImage(front, fx, 0, VIEW_W, VIEW_H, 0, 0, VIEW_W, VIEW_H)
+    for (const [canvas, drift, sway] of [[front, DRIFT.front, SWAY.front], [close, DRIFT.close, SWAY.front]]) {
+      const lean = sway * Math.sin(state.time * 0.7 + drift)
+      ctx.save()
+      ctx.transform(1, 0, lean, 1, -lean * (VIEW_H - camY), 0)
+      ctx.drawImage(canvas, -camX * drift, -camY)
+      ctx.restore()
+    }
+    for (let i = 0; i < LEAVES; i++) {
+      const lx = VIEW_W + 40 - ((state.time * (15 + i * 5) + i * 263) % (VIEW_W + 80))
+      const ly = 90 + i * 95 + Math.sin(state.time * 0.7 + i * 2.2) * 34 + ((state.time * 5 + i * 40) % 60)
+      const tone = cover === 'full' ? [PAL.mustard, PAL.coral, PAL.grass][i] : GREY_PLAY.ink(PAL.grass)
+      driftLeaf(ctx, lx, ly - camY * 0.2, Math.sin(state.time * 1.1 + i) * 0.9, night > 0 ? blend(COLOUR, NIGHT, night).ink(tone) : tone)
+    }
+
+    if (creative) {
+      ctx.fillStyle = css(PAL.ink, CREATIVE_DIM)
+      ctx.fillRect(-VIEW_W, -VIEW_H, VIEW_W * 3, VIEW_H * 3)
+    }
+    ctx.save()
+    ctx.translate(-camX, -camY)
+    if (creative) {
+      drawCreative(ctx, state, flowers, theme)
+      if (shown) pawn(ctx, px, feet, squash, facing, state.time, player.mood ?? 'neutral', player.character ?? 'pawn', tilt)
+      if (shown) drawBrush(ctx, px + facing * 12, feet - 15 * squash, 0.5, facing * 0.5, paint, false, state.time)
+    }
+    for (const b of state.bodies ?? []) {
+      if (!b.held) continue
+      const blocked = !!state.cursor?.blocked
+      const nudge = blocked ? Math.sin(state.time * 40) * 1.5 : 0
+      fill(ctx, box(b.x - 5 + nudge, b.y - 5, b.w + 10, b.h + 10, 9), blocked ? PAL.coral : PAL.cream, blocked ? 0.55 : 0.4)
+      ctx.save()
+      ctx.translate(nudge, 0)
+      drawBody(ctx, theme, b)
+      ctx.restore()
+    }
+    if (cursor) drawBrush(ctx, cursor.x, cursor.y, 0.6, -0.7, paint, true, state.time)
+    ctx.restore()
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    if (state.dark !== undefined) {
+      if (state.dark > 0) {
+        ctx.fillStyle = css(PAL.ink, 0.94 * clamp(state.dark, 0, 1))
+        ctx.fillRect(0, 0, VIEW_W, VIEW_H)
+      }
+    } else if (floodAt !== null) {
+      const t = state.time - floodAt
+      const dark = t < FLOOD_DARK ? t / FLOOD_DARK : 1 - clamp((t - FLOOD_DARK) / (FLOOD_CLEAR - FLOOD_DARK), 0, 1)
+      if (dark > 0) {
+        ctx.fillStyle = css(PAL.ink, 0.92 * dark)
+        ctx.fillRect(0, 0, VIEW_W, VIEW_H)
+      }
+    }
     ctx.drawImage(overlay, 0, 0)
     ctx.restore()
   }

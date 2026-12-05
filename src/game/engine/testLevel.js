@@ -19,9 +19,10 @@ export const testLevel = {
     { id: 'flowerB', x: 7 * G, y: FLOOR - G },
     { id: 'flowerC', x: 1 * G, y: FLOOR - G },
   ],
-  bucket: { x: 50 * G, y: FLOOR - G },
-  tree: { x: 49 * G, y: FLOOR },
+  night: { from: 30 * G, to: 46 * G },
+  door: { x: 50 * G, y: FLOOR - 2 * G, w: 48, h: 64 },
   lost: [],
+  palette: ['#e4572e', '#f2c14e', '#4f9d69', '#3d7ea6', '#a05cc5'],
   beats: [
     {
       id: 'meadow',
@@ -62,7 +63,7 @@ export const testLevel = {
       until: 25,
       done: { clear: cell(19, 8, 4, 4), after: 0.5 },
       script: [
-        { t: 0, lock: false, mood: 'neutral', sign: null, gate: 19 * G },
+        { t: 0, lock: false, mood: 'neutral', sign: null, gate: 19 * G, creative: { zoom: 1.2 } },
         { t: 0, owl: { path: [{ t: 0, x: 24 * G, y: -2 * G }, { t: 0.8, x: 22 * G, y: 4 * G }], mood: 'angry' } },
         { t: 1, throw: { ids: ['plankA', 'plankB'] } },
         { t: 2, owl: { path: [{ t: 0, x: 22 * G, y: 4 * G }, { t: 1, x: 30 * G, y: -3 * G }] } },
@@ -71,36 +72,104 @@ export const testLevel = {
       ],
     },
     {
-      id: 'clouds',
+      id: 'run',
       at: 25,
       until: 40,
       done: { reach: 44 * G },
       script: [
-        { t: 0, owl: { path: [{ t: 0, x: 48 * G, y: FLOOR - 4 * G }], mood: 'smug' }, drawing: null },
+        { t: 0, owl: null, drawing: null },
         { t: 0, bubble: { who: 'hint', text: 'Clouds can be moved.', for: 3 } },
       ],
     },
     {
-      id: 'colour',
+      id: 'hut',
       at: 40,
-      until: 43,
+      until: 45,
+      done: { enter: true },
+      script: [{ t: 0, bubble: { who: 'hint', text: 'Up at the door.', for: 3 } }],
+    },
+    {
+      id: 'hut',
+      at: 45,
+      until: 48,
+      script: [
+        { t: 0, lock: true, creative: false, dark: { to: 1, for: 1 } },
+        { t: 1, bubble: { who: 'player', text: 'Zzz' } },
+        { t: 2.5, next: true },
+      ],
+    },
+  ],
+}
+
+const TOP = 16 * G
+const GROUND = 28 * G
+const branch = (cx, k, cw = 3) => ({ x: cx * G, y: GROUND - k * 2 * G, w: cw * G, h: 16, oneWay: true })
+
+export const testLevelTwo = {
+  width: 30 * G,
+  height: 30 * G,
+  color: 0,
+  spawn: { x: 3 * G, y: GROUND - 30 },
+  solids: [cell(0, 28, 30, 2), branch(6, 1), branch(10, 2), branch(6, 3), branch(10, 4), branch(6, 5), branch(10, 6, 16)],
+  bodies: [],
+  flowers: [],
+  bucket: { x: 22 * G, y: TOP - G },
+  tree: { x: 9 * G, y: GROUND },
+  door: { x: 2 * G, y: GROUND - 2 * G, w: 48, h: 64 },
+  lost: [],
+  palette: ['#e4572e', '#f2c14e', '#4f9d69', '#3d7ea6', '#a05cc5'],
+  beats: [
+    {
+      id: 'morning',
+      at: 0,
+      until: 2,
+      script: [
+        { t: 0, lock: true, mood: 'neutral', palette: true, dark: { to: 1, for: 0 } },
+        { t: 0.1, dark: { to: 0, for: 1.2 } },
+        { t: 1.5, lock: false },
+      ],
+    },
+    {
+      id: 'climb',
+      at: 2,
+      until: 20,
+      done: { reach: { x: 12 * G, y: TOP - 2 * G, w: 6 * G, h: 2 * G } },
+      script: [{ t: 0, owl: { path: [{ t: 0, x: 19 * G, y: TOP - 72 }], mood: 'smug' } }],
+    },
+    {
+      id: 'owl',
+      at: 20,
+      until: 30,
+      done: { gift: true, after: 0.5 },
+      script: [
+        { t: 0, creative: { zoom: 1.2 }, gate: 18 * G },
+        { t: 0, bubble: { who: 'owl', text: 'I am grey too, you know.' } },
+        { t: 0, drawing: { x: 12 * G, y: TOP - 6 * G, w: 7 * G, h: 4 * G } },
+      ],
+    },
+    {
+      id: 'colour',
+      at: 30,
+      until: 33,
       done: { bucket: true },
       script: [
-        { t: 0, owl: { path: [{ t: 0, x: 48 * G, y: FLOOR - 4 * G }, { t: 1, x: 58 * G, y: -3 * G }], mood: 'scared' } },
-        { t: 0.6, bucket: true },
+        { t: 0, gate: null, owl: { path: [{ t: 0, x: 19 * G, y: TOP - 72 }, { t: 1, x: 29 * G, y: TOP - 12 * G }], mood: 'happy' } },
+        { t: 0.5, bucket: true },
         { t: 1.2, owl: null },
       ],
     },
     {
       id: 'colour',
-      at: 43,
-      until: 47,
+      at: 33,
+      until: 38,
       script: [
-        { t: 0, lock: true, creative: false, shake: { for: 1, strength: 8 }, dark: { to: 1, for: 0.8 } },
-        { t: 1.2, flood: { for: 1.5 }, mood: 'happy' },
-        { t: 1.4, dark: { to: 0, for: 1 } },
-        { t: 3, lock: false },
+        { t: 0, lock: true, creative: false, shake: { for: 1, strength: 8 }, rise: { for: 1.2 } },
+        { t: 1.2, burst: { x: 22 * G, y: TOP - 8 * G }, dark: { to: 1, for: 0.2 } },
+        { t: 1.5, flood: { for: 1.5 }, mood: 'happy', dark: { to: 0, for: 1 } },
+        { t: 3.5, lock: false },
       ],
     },
   ],
 }
+
+export const testLevels = [testLevel, testLevelTwo]

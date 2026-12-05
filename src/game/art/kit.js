@@ -1,19 +1,25 @@
 export const PAL = {
-  night: [18, 16, 40],
-  sky: [92, 98, 196],
-  indigo: [58, 62, 150],
-  wine: [150, 52, 96],
-  ochre: [218, 138, 60],
-  coral: [234, 98, 80],
-  sage: [118, 176, 132],
-  amber: [250, 198, 100],
-  cream: [246, 234, 204],
+  ink: [14, 40, 52],
+  sky: [255, 212, 168],
+  skyLight: [255, 232, 200],
+  mist: [150, 204, 190],
+  teal: [66, 158, 146],
+  petrol: [24, 106, 112],
+  deep: [16, 74, 88],
+  grass: [84, 184, 104],
+  mustard: [240, 186, 48],
+  coral: [240, 98, 84],
+  pink: [246, 146, 176],
+  violet: [142, 112, 222],
+  blue: [92, 168, 232],
+  cream: [250, 240, 216],
+  owl: [98, 74, 134],
 }
 
 export const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 export const css = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`
 
-const WARM = [255, 228, 160]
+const WARM = [255, 240, 176]
 const warm = c => mix(c, WARM, 0.45)
 
 function drain(c, lift, gain) {
@@ -22,30 +28,50 @@ function drain(c, lift, gain) {
   return [flat * 0.9, flat * 0.96, flat * 1.1]
 }
 
-export const COLOUR = { ink: c => c, light: true }
-export const GREY_BACK = { ink: c => drain(c, 44, 1), light: false }
-export const GREY_PLAY = { ink: c => drain(c, 0, 0.8), light: false }
+const dusk = c => [c[0] * 0.42 + 8, c[1] * 0.5 + 16, c[2] * 0.62 + 48]
+
+export const SKY_DAY = { top: PAL.sky, low: PAL.skyLight, orb: mix(PAL.skyLight, PAL.cream, 0.7), cloud: PAL.cream }
+export const SKY_DUSK = { top: [240, 128, 110], low: [255, 186, 128], orb: [255, 226, 170], cloud: [255, 206, 170] }
+export const SKY_NIGHT = { top: [20, 28, 82], low: [42, 58, 126], orb: [236, 232, 214], cloud: [58, 74, 140] }
+
+const plain = c => c
+const greyBack = c => drain(c, 30, 1)
+const greyNear = c => drain(c, 8, 0.95)
+const greyPlay = c => drain(c, 0, 0.85)
+
+export const COLOUR = { ink: plain, light: true, shafts: true, sky: SKY_DAY }
+export const GREY_BACK = { ink: greyBack, light: false, sky: SKY_DAY }
+export const GREY_NEAR = { ink: greyNear, light: false, sky: SKY_DAY }
+export const GREY_PLAY = { ink: greyPlay, light: false, sky: SKY_DAY }
+export const DUSK = { ink: plain, light: true, sky: SKY_DUSK }
+export const NIGHT = { ink: dusk, light: false, sky: SKY_NIGHT }
+export const NIGHT_GREY_BACK = { ink: c => dusk(greyBack(c)), light: false, sky: SKY_NIGHT }
+export const NIGHT_GREY_NEAR = { ink: c => dusk(greyNear(c)), light: false, sky: SKY_NIGHT }
+export const NIGHT_GREY_PLAY = { ink: c => dusk(greyPlay(c)), light: false, sky: SKY_NIGHT }
+
+export function blend(a, b, t) {
+  if (t <= 0) return a
+  if (t >= 1) return b
+  return { ink: c => mix(a.ink(c), b.ink(c), t), light: a.light && t < 0.5, sky: a.sky }
+}
 
 export const TONE = {
-  plum: mix(PAL.wine, PAL.indigo, 0.5),
-  floor: PAL.wine,
-  floorMid: mix(PAL.wine, PAL.night, 0.2),
-  floorLow: mix(PAL.wine, PAL.night, 0.42),
-  deck: PAL.sage,
-  deckDark: mix(PAL.sage, PAL.indigo, 0.42),
-  deckLight: mix(PAL.sage, WARM, 0.55),
-  plank: mix(PAL.ochre, PAL.wine, 0.5),
-  farDark: mix(PAL.sky, PAL.indigo, 0.8),
-  farMid: mix(PAL.sky, PAL.indigo, 0.42),
-  farLight: mix(PAL.sky, [196, 204, 255], 0.55),
-  cloudLight: mix(PAL.sky, [196, 204, 255], 0.14),
-  cloudDark: mix(PAL.sky, PAL.indigo, 0.22),
-  mauve: mix(PAL.sky, PAL.wine, 0.4),
-  pawn: [238, 220, 184],
-  pawnLit: [255, 248, 222],
-  pawnShade: [188, 160, 150],
-  dust: [70, 74, 96],
-  dustLight: [126, 132, 158],
+  earth: [30, 98, 106],
+  earthMid: [22, 78, 92],
+  earthLow: [16, 60, 76],
+  stone: [86, 142, 140],
+  deck: PAL.grass,
+  deckDark: [38, 132, 98],
+  deckLight: [168, 222, 118],
+  stem: [30, 122, 92],
+  wood: [176, 112, 70],
+  woodDark: [128, 78, 62],
+  metal: [78, 104, 126],
+  pawn: [244, 236, 220],
+  pawnLit: [255, 255, 246],
+  pawnShade: [184, 176, 186],
+  owlDark: [72, 54, 106],
+  owlBelly: [178, 160, 210],
 }
 
 export function rng(seed) {
@@ -142,24 +168,7 @@ export function solid(ctx, th, path, color, light = null) {
   if (th.light && light) face(ctx, path, light[0], light[1], warm(color))
 }
 
-export const lightFrom = side => [-side * 2.5, 3]
-
-export function block(ctx, th, kind, x, y, w, h, color, light) {
-  if (kind === 'roof') solid(ctx, th, poly([[x, y + h], [x + w, y + h], [x + w / 2, y]], 5), color, light)
-  else if (kind === 'dome') solid(ctx, th, dome(x, y, w, h), color, light)
-  else if (kind === 'arch') solid(ctx, th, arch(x, y, w, h, Math.min(w * 0.24, h - 14)), color, light)
-  else solid(ctx, th, box(x, y, w, h, 5), color, light)
-}
-
-export function book(ctx, th, x, y, w, h, color, pages, light, pageTone = TONE.farLight) {
-  solid(ctx, th, box(x, y, w, h, 4), color, light)
-  if (!pages) return
-  const inset = Math.min(8, h * 0.24)
-  fill(ctx, box(pages > 0 ? x + 9 : x, y + inset, w - 9, h - inset * 2, 2), th.ink(pageTone))
-}
-
-const BLOCK_TONES = [PAL.ochre, PAL.coral, TONE.plum, PAL.sage]
-const BOOK_TONES = [PAL.indigo, PAL.coral, PAL.ochre, TONE.plum]
+export const SUN = [2.5, 3]
 
 function hash(a, b) {
   let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263)) | 0
@@ -171,9 +180,10 @@ const strataA = (x, y) => y + 34 + 8 * Math.sin(x / 61) + 4 * Math.sin(x / 23 + 
 const strataB = (x, y) => y + 57 + 7 * Math.sin(x / 83 + 2) + 4 * Math.sin(x / 31)
 
 export function ground(ctx, th, x, y, w, h) {
-  const top = th.ink(TONE.floor)
-  const mid = th.ink(TONE.floorMid)
-  const low = th.ink(TONE.floorLow)
+  const top = th.ink(TONE.earth)
+  const mid = th.ink(TONE.earthMid)
+  const low = th.ink(TONE.earthLow)
+  const stone = th.ink(TONE.stone)
   ctx.save()
   ctx.beginPath()
   ctx.rect(x, y, w, h)
@@ -189,25 +199,30 @@ export function ground(ctx, th, x, y, w, h) {
     ctx.closePath()
     ctx.fill()
   }
-  for (let i = Math.floor(x / 104) - 1; i * 104 < x + w + 20; i++) {
+  for (let i = Math.floor(x / 96) - 1; i * 96 < x + w + 20; i++) {
     const key = hash(i, 17)
     const kind = key % 4
     if (kind === 0) continue
-    const cx = i * 104 + 18 + ((key >> 4) % 68)
-    const size = 8 + ((key >> 10) % 7)
-    const cy = y + 26 + size + ((key >> 14) % Math.max(1, h - 44 - size * 2))
-    if (cy + size > y + h - 3) continue
-    const here = cy < strataA(cx, y) ? 0 : cy < strataB(cx, y) ? 1 : 2
-    const tone = here === 0 ? low : top
-    if (kind === 1) {
-      fill(ctx, poly(turn([[cx - size, cy - size], [cx + size, cy - size], [cx + size, cy + size], [cx - size, cy + size]], cx, cy, ((key >> 20) % 10) * 0.12 - 0.6), 3), tone)
-    } else if (kind === 2) {
-      fill(ctx, disc(cx, cy, size * 0.8), tone)
-    } else {
-      fill(ctx, disc(cx, cy, size), tone)
-      fill(ctx, disc(cx - size * 0.3, cy, size * 0.17), mid)
-      fill(ctx, disc(cx + size * 0.3, cy, size * 0.17), mid)
+    const cx = i * 96 + 18 + ((key >> 4) % 60)
+    const size = 8 + ((key >> 10) % 8)
+    const cy = y + 30 + size + ((key >> 14) % Math.max(1, h - 46 - size * 2))
+    if (kind === 3) {
+      ctx.strokeStyle = css(mid)
+      ctx.lineWidth = 5
+      ctx.lineCap = 'round'
+      ctx.beginPath()
+      ctx.moveTo(cx, y + 8)
+      ctx.quadraticCurveTo(cx + 14, y + 30, cx - 6, y + 46)
+      ctx.quadraticCurveTo(cx - 16, y + 56, cx - 4, y + 66)
+      ctx.moveTo(cx + 4, y + 30)
+      ctx.quadraticCurveTo(cx + 20, y + 38, cx + 24, y + 52)
+      ctx.stroke()
+      continue
     }
+    if (cy + size > y + h - 3) continue
+    const squat = kind === 1 ? 0.72 : 0.9
+    const turnBy = ((key >> 20) % 10) * 0.1 - 0.5
+    fill(ctx, poly(turn([[cx - size, cy - size * squat], [cx + size * 0.7, cy - size * squat], [cx + size, cy + size * squat], [cx - size * 0.8, cy + size * squat]], cx, cy, turnBy), size * 0.5), cy < strataB(cx, y) ? stone : mid)
   }
   ctx.restore()
 }
@@ -217,7 +232,7 @@ export function pile(ctx, th, x, y, w, thick = 13, openLeft = false, openRight =
   const x1 = x + w + (openRight ? 4 : 0)
   const droop = px => (openLeft ? 6 * Math.exp(-(((px - x0) / 7) ** 2)) : 0) + (openRight ? 6 * Math.exp(-(((px - x1) / 7) ** 2)) : 0)
   const lower = px => y + thick + 3.2 * Math.sin(px / 9.5) + 2.6 * Math.sin(px / 23 + 1.3) + 1.6 * Math.sin(px / 4.7 + 2) + droop(px)
-  const upper = px => y - Math.max(0, 1.5 * Math.sin(px / 6.1) + 1.2 * Math.sin(px / 2.9 + 1))
+  const upper = px => y - Math.max(0, 2.2 * Math.sin(px / 6.1) + 1.8 * Math.sin(px / 2.9 + 1) + 1.4 * Math.sin(px / 14.3))
   const band = (topEdge, bottomEdge, tone) => {
     ctx.fillStyle = css(tone)
     ctx.beginPath()
@@ -240,195 +255,106 @@ export function floor(ctx, th, x, y, w, h) {
   pile(ctx, th, x, y, w)
 }
 
-export function blocks(ctx, th, x, y, w, h) {
-  const rowH = h % 64 === 0 ? 64 : 32
-  const rows = Math.max(1, Math.round(h / rowH))
-  for (let r = 0; r < rows; r++) {
-    const by = y + r * rowH
-    const bh = r === rows - 1 ? y + h - by : rowH
-    const shift = r % 2 ? 32 : 0
-    let bx = x
-    let col = 0
-    while (bx < x + w - 0.5) {
-      const bw = Math.min(col === 0 && shift ? 32 : 64, x + w - bx)
-      const tone = BLOCK_TONES[hash(Math.round(bx / 32), Math.round(by / 32)) % BLOCK_TONES.length]
-      block(ctx, th, 'box', bx, by, bw, bh, tone, r === 0 ? [0, 3] : null)
-      bx += bw
-      col++
-    }
-  }
-}
-
-export function books(ctx, th, x, y, w, h) {
-  const rows = Math.max(1, Math.round(h / 32))
-  const rowH = h / rows
-  for (let r = 0; r < rows; r++) {
-    const by = y + r * rowH
-    const key = hash(Math.round(x / 32) + r * 7, Math.round(by / 32))
-    const inset = r === 0 ? 0 : key % 5
-    const tone = BOOK_TONES[key % BOOK_TONES.length]
-    const side = (key >> 3) % 3 === 0 ? 0 : (key >> 5) % 2 ? 1 : -1
-    book(ctx, th, x + inset, by, w - inset * 2, rowH, tone, side, r === 0 ? [0, 3] : null, PAL.cream)
-  }
-}
-
-export function shelf(ctx, th, x, y, w, h) {
-  const plank = Math.min(h, 16)
-  if (h > plank + 6) {
-    const drop = Math.min(h - plank, 22)
-    fill(ctx, poly([[x + 10, y + plank - 2], [x + 10 + drop, y + plank - 2], [x + 10, y + plank + drop]], 2), th.ink(mix(TONE.plank, PAL.night, 0.35)))
-    fill(ctx, poly([[x + w - 10, y + plank - 2], [x + w - 10 - drop, y + plank - 2], [x + w - 10, y + plank + drop]], 2), th.ink(mix(TONE.plank, PAL.night, 0.35)))
-  }
-  solid(ctx, th, box(x, y, w, plank, 4), TONE.plank, [0, 3])
-}
-
-export function crate(ctx, th, x, y, w, h, light = [0, 3]) {
+export function crate(ctx, th, x, y, w, h, light = SUN) {
   const inset = Math.max(5, w * 0.16)
   const bar = Math.max(4, w * 0.13)
-  solid(ctx, th, box(x, y, w, h, 5), PAL.sage, light)
-  fill(ctx, box(x + inset, y + inset, w - inset * 2, h - inset * 2, 3), th.ink(mix(PAL.sage, PAL.indigo, 0.45)))
+  solid(ctx, th, box(x, y, w, h, 5), PAL.mustard, light)
+  fill(ctx, box(x + inset, y + inset, w - inset * 2, h - inset * 2, 3), th.ink(TONE.wood))
   const cx = x + w / 2
   const cy = y + h / 2
   const len = (w - inset * 2) * 1.2
   fill(ctx, poly(turn([[cx - len / 2, cy - bar / 2], [cx + len / 2, cy - bar / 2], [cx + len / 2, cy + bar / 2], [cx - len / 2, cy + bar / 2]], cx, cy, -Math.PI / 4), 1.5), th.ink(PAL.cream))
 }
 
-export function pot(ctx, th, x, y, full, time = 0) {
-  const cx = x + 16
-  const base = y + 32
-  const bob = full ? Math.sin(time * 2.2) * 1.2 : 0
-  ctx.save()
-  ctx.lineCap = 'round'
-  ctx.strokeStyle = css(th.ink(PAL.cream))
-  ctx.lineWidth = 2.5
-  ctx.beginPath()
-  if (full) ctx.ellipse(cx, base - 21, 12, 11, 0, Math.PI, Math.PI * 2)
-  else ctx.ellipse(cx, base - 17, 13, 9, 0, 0.1, Math.PI - 0.1)
-  ctx.stroke()
-  ctx.restore()
-  solid(ctx, th, poly([[cx - 13, base - 21], [cx + 13, base - 21], [cx + 10, base], [cx - 10, base]], 3), PAL.coral, [0, 0])
-  if (full) {
-    fill(ctx, dome(cx - 12, base - 31 + bob, 24, 9 - bob), th.ink(PAL.amber))
-    fill(ctx, box(cx + 4, base - 22, 6, 13, 3), th.ink(PAL.amber))
-  } else {
-    fill(ctx, box(cx - 11, base - 22, 22, 6, 3), th.ink(mix(PAL.coral, PAL.night, 0.55)))
-  }
-  fill(ctx, box(cx - 15, base - 24, 30, 5, 2.5), th.ink(PAL.cream))
+const CHARACTERS = {
+  pawn: { base: 13, neck: 5.5, tone: TONE.pawn, lit: TONE.pawnLit, shade: TONE.pawnShade, feature: null },
+  spring: { base: 12, neck: 5, tone: [226, 244, 236], lit: [248, 255, 250], shade: [160, 190, 190], feature: 'curl' },
+  strong: { base: 15, neck: 9, tone: [250, 228, 206], lit: [255, 248, 236], shade: [198, 166, 160], feature: 'band' },
 }
 
-const PAWN_BODY = poly([[-13, 0], [13, 0], [5.5, -29], [-5.5, -29]], 5)
-const PAWN_HEAD = disc(0, -36.5, 10)
+const HEAD = disc(0, -36.5, 10)
 
-export function pawnShadow(ctx, x, y, lift = 0, alpha = 0.28) {
+export function pawnShadow(ctx, x, y, lift = 0, alpha = 0.26) {
   const k = 1 - Math.min(1, lift / 80) * 0.55
-  ctx.fillStyle = css(PAL.night, alpha * k)
+  ctx.fillStyle = css(PAL.ink, alpha * k)
   ctx.beginPath()
   ctx.ellipse(x, y + 1.5, 15 * k, 3.5 * k, 0, 0, Math.PI * 2)
   ctx.fill()
 }
 
-export function pawn(ctx, x, feet, squash, facing, time, side = -1, tilt = 0) {
-  const lx = -side * 4
-  ctx.save()
-  ctx.translate(x, feet)
-  ctx.rotate(tilt)
-  ctx.scale(1 / squash, squash)
-  fill(ctx, PAWN_BODY, TONE.pawn)
-  face(ctx, PAWN_BODY, -lx * 0.3, -0.4, TONE.pawnShade)
-  face(ctx, PAWN_BODY, lx, 2, TONE.pawnLit)
-  ctx.save()
-  ctx.beginPath()
-  PAWN_BODY(ctx)
-  ctx.clip()
-  ctx.fillStyle = css(TONE.pawnShade)
-  ctx.beginPath()
-  ctx.ellipse(-side * 1.5, -27.5, 7, 3, 0, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.restore()
-  fill(ctx, PAWN_HEAD, TONE.pawn)
-  face(ctx, PAWN_HEAD, -lx * 0.3, -0.4, TONE.pawnShade)
-  face(ctx, PAWN_HEAD, lx, 2, TONE.pawnLit)
+function drawFace(ctx, mood, facing, time) {
   const ex = facing * 3
-  ctx.fillStyle = css(PAL.night)
-  if (time % 3.7 < 0.13) {
+  const blink = time % 3.7 < 0.13
+  ctx.fillStyle = css(PAL.ink)
+  ctx.strokeStyle = css(PAL.ink)
+  ctx.lineWidth = 1.5
+  ctx.lineCap = 'round'
+  if (mood === 'happy') {
+    ctx.beginPath()
+    ctx.arc(ex - 3.6, -36.4, 2.2, Math.PI, Math.PI * 2)
+    ctx.moveTo(ex + 5.8, -36.4)
+    ctx.arc(ex + 3.6, -36.4, 2.2, 0, Math.PI, true)
+    ctx.moveTo(ex - 2.4, -32.6)
+    ctx.quadraticCurveTo(ex, -30.4, ex + 2.4, -32.6)
+    ctx.stroke()
+    return
+  }
+  if (blink) {
     ctx.fillRect(ex - 5.4, -37.2, 3.8, 1.4)
     ctx.fillRect(ex + 1.6, -37.2, 3.8, 1.4)
   } else {
     ctx.beginPath()
-    ctx.ellipse(ex - 3.5, -37, 1.8, 2.3, 0, 0, Math.PI * 2)
-    ctx.ellipse(ex + 3.5, -37, 1.8, 2.3, 0, 0, Math.PI * 2)
+    ctx.ellipse(ex - 3.5, mood === 'sad' ? -36 : -37, 1.8, 2.3, 0, 0, Math.PI * 2)
+    ctx.ellipse(ex + 3.5, mood === 'sad' ? -36 : -37, 1.8, 2.3, 0, 0, Math.PI * 2)
     ctx.fill()
   }
-  ctx.restore()
+  if (mood === 'sad') {
+    ctx.beginPath()
+    ctx.moveTo(ex - 6.4, -39.2)
+    ctx.lineTo(ex - 2, -41)
+    ctx.moveTo(ex + 6.4, -39.2)
+    ctx.lineTo(ex + 2, -41)
+    ctx.moveTo(ex - 2.2, -31)
+    ctx.quadraticCurveTo(ex, -32.8, ex + 2.2, -31)
+    ctx.stroke()
+  }
 }
 
-export function villain(ctx, cx, cy, time, load = 0) {
-  const spin = time * 1.3
-  const sway = Math.sin(time * 1.7) * 4
+export function pawn(ctx, x, feet, squash, facing, time, mood = 'neutral', id = 'pawn', tilt = 0) {
+  const c = CHARACTERS[id] ?? CHARACTERS.pawn
+  const body = poly([[-c.base, 0], [c.base, 0], [c.neck, -29], [-c.neck, -29]], 5)
+  const droop = mood === 'sad' ? 1.5 : 0
   ctx.save()
-  ctx.translate(cx, cy + Math.sin(time * 2.1) * 3)
-
-  const sackR = 12 + 9 * Math.min(1, load)
-  const sx = 30
-  const sy = 20 + sackR * 0.4
-  const sack = mix(PAL.wine, PAL.night, 0.55)
-  fill(ctx, poly([[14, 2], [22, -2], [sx + 4, sy - sackR + 2], [sx - 6, sy - sackR + 4]], 2), sack)
-  fill(ctx, disc(sx, sy, sackR), sack)
+  ctx.translate(x, feet)
+  ctx.rotate(tilt)
+  ctx.scale(1 / squash, squash)
+  fill(ctx, body, c.tone)
+  face(ctx, body, -1.4, -0.4, c.shade)
+  face(ctx, body, 4, 2, c.lit)
   ctx.save()
   ctx.beginPath()
-  disc(sx, sy, sackR)(ctx)
+  body(ctx)
   ctx.clip()
-  const stripes = [PAL.coral, PAL.amber, PAL.sage]
-  stripes.forEach((tone, i) => {
-    if (load * 3 <= i) return
-    ctx.fillStyle = css(tone)
-    ctx.fillRect(sx - sackR, sy + sackR - (i + 1) * sackR * 0.5, sackR * 2, sackR * 0.32)
-  })
+  ctx.fillStyle = css(c.shade)
+  ctx.beginPath()
+  ctx.ellipse(1.5, -27.5 + droop, 7.5, 3, 0, 0, Math.PI * 2)
+  ctx.fill()
+  if (c.feature === 'band') ctx.fillRect(-20, -15, 40, 5)
   ctx.restore()
-
-  ctx.fillStyle = css(TONE.dust)
-  ctx.beginPath()
-  for (let i = 0; i < 5; i++) {
-    const s = (i + 1) / 5
-    const tx = Math.sin(time * 2.4 + s * 3) * 9 * s + sway * s
-    const r = 15 * (1 - s * 0.78)
-    ctx.moveTo(tx + r, 18 + s * 44)
-    ctx.arc(tx, 18 + s * 44, r, 0, Math.PI * 2)
+  ctx.translate(0, droop)
+  if (c.feature === 'curl') {
+    ctx.strokeStyle = css(PAL.coral)
+    ctx.lineWidth = 2.5
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(0, -46)
+    ctx.bezierCurveTo(-6, -52, 8, -54, 2, -58)
+    ctx.stroke()
   }
-  for (let i = 0; i < 6; i++) {
-    const a = spin + (i / 6) * Math.PI * 2
-    const r = 14 + 4 * Math.sin(i * 2.1)
-    ctx.moveTo(Math.cos(a) * 17 + r, Math.sin(a) * 12)
-    ctx.arc(Math.cos(a) * 17, Math.sin(a) * 12, r, 0, Math.PI * 2)
-  }
-  ctx.moveTo(24, 0)
-  ctx.arc(0, 0, 24, 0, Math.PI * 2)
-  ctx.fill()
-
-  ctx.strokeStyle = css(TONE.dustLight)
-  ctx.lineWidth = 3
-  ctx.lineCap = 'round'
-  ctx.beginPath()
-  for (let i = 0; i <= 26; i++) {
-    const a = -spin * 1.4 + i * 0.34
-    const r = 3 + i * 0.72
-    const px = Math.cos(a) * r
-    const py = Math.sin(a) * r * 0.8 + 4
-    if (i === 0) ctx.moveTo(px, py)
-    else ctx.lineTo(px, py)
-  }
-  ctx.stroke()
-
-  ctx.fillStyle = css(PAL.amber)
-  ctx.beginPath()
-  ctx.ellipse(-9, -7, 6, 3.4, 0.35, 0, Math.PI * 2)
-  ctx.ellipse(9, -7, 6, 3.4, -0.35, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.fillStyle = css(PAL.night)
-  ctx.beginPath()
-  ctx.arc(-8, -6.5, 1.8, 0, Math.PI * 2)
-  ctx.arc(8, -6.5, 1.8, 0, Math.PI * 2)
-  ctx.fill()
+  fill(ctx, HEAD, c.tone)
+  face(ctx, HEAD, -1.4, -0.4, c.shade)
+  face(ctx, HEAD, 4, 2, c.lit)
+  drawFace(ctx, mood, facing, time)
   ctx.restore()
 }
 
@@ -441,87 +367,6 @@ export function cloud(ctx, th, x, y, w, tone) {
   disc(x + w * 0.58, y, h * 0.95)(ctx)
   disc(x + w * 0.8, y + h * 0.35, h * 0.55)(ctx)
   ctx.fill()
-}
-
-export function windowFrame(ctx, th, x, y, w, h) {
-  const frame = th.ink(TONE.farDark)
-  fill(ctx, archWindow(x, y, w, h), frame)
-  fill(ctx, archWindow(x + 11, y + 11, w - 22, h - 11), th.ink(TONE.farLight))
-  ctx.fillStyle = css(frame)
-  ctx.fillRect(x + w / 2 - 5, y + 4, 10, h - 4)
-  ctx.fillRect(x + 4, y + w / 2 + 14, w - 8, 10)
-  fill(ctx, box(x - 12, y + h - 5, w + 24, 13, 4), frame)
-}
-
-export function lampHalo(ctx, cx, cy) {
-  fill(ctx, disc(cx, cy, 104), mix(PAL.sky, PAL.amber, 0.16))
-  fill(ctx, disc(cx, cy, 66), mix(PAL.sky, PAL.amber, 0.36))
-}
-
-export function nightstand(ctx, th, x, y, w, h, lampX) {
-  const body = TONE.farDark
-  fill(ctx, box(x, y + 8, w, h, 5), th.ink(body))
-  fill(ctx, box(x + 16, y + 28, w - 32, 40, 4), th.ink(TONE.farMid))
-  fill(ctx, disc(x + w / 2, y + 48, 6), th.ink(body))
-  fill(ctx, box(x - 12, y, w + 24, 14, 5), th.ink(mix(body, PAL.night, 0.25)))
-  if (th.light) fill(ctx, box(lampX - 62, y, 124, 4, 2), mix(PAL.amber, PAL.sky, 0.2))
-  const stem = th.ink(mix(body, PAL.night, 0.25))
-  fill(ctx, poly([[lampX - 19, y + 1], [lampX + 19, y + 1], [lampX + 12, y - 11], [lampX - 12, y - 11]], 3), stem)
-  fill(ctx, box(lampX - 3.5, y - 40, 7, 32, 2), stem)
-  fill(ctx, disc(lampX, y - 70, 36), th.ink(PAL.amber))
-  fill(ctx, disc(lampX - 8, y - 78, 20), th.ink(mix(PAL.amber, PAL.cream, 0.6)))
-}
-
-export function die(ctx, cx, cy, size, angle) {
-  const h = size / 2
-  fill(ctx, poly(turn([[cx - h, cy - h], [cx + h, cy - h], [cx + h, cy + h], [cx - h, cy + h]], cx, cy, angle), size * 0.16), PAL.night)
-  ctx.save()
-  ctx.globalCompositeOperation = 'destination-out'
-  for (const [px, py] of turn([[cx - h * 0.48, cy - h * 0.48], [cx, cy], [cx + h * 0.48, cy + h * 0.48]], cx, cy, angle)) {
-    fill(ctx, disc(px, py, size * 0.085), PAL.night)
-  }
-  ctx.restore()
-}
-
-export function pencil(ctx, x, y, len, thick, angle) {
-  const body = turn([[x, y - thick / 2], [x + len, y - thick / 2], [x + len, y + thick / 2], [x, y + thick / 2]], x, y, angle)
-  const tip = turn([[x + len + 4, y - thick / 2], [x + len + 4 + thick * 1.7, y], [x + len + 4, y + thick / 2]], x, y, angle)
-  fill(ctx, poly(body, 3), PAL.night)
-  fill(ctx, poly(tip, 2), PAL.night)
-}
-
-export function rings(ctx, cx, base, scale = 1) {
-  const sizes = [176, 138, 104, 74]
-  let y = base
-  for (const w of sizes) {
-    const h = 28 * scale
-    fill(ctx, box(cx - (w * scale) / 2, y - h, w * scale, h + 2, h / 2), PAL.night)
-    y -= h - 2 * scale
-  }
-  fill(ctx, disc(cx, y - 8 * scale, 12 * scale), PAL.night)
-}
-
-export function bunting(ctx, x0, y0, x1, y1, sag, count) {
-  const at = t => [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + sag * 4 * t * (1 - t)]
-  ctx.save()
-  ctx.strokeStyle = css(PAL.night)
-  ctx.lineWidth = 2.5
-  ctx.beginPath()
-  for (let i = 0; i <= 16; i++) {
-    const [x, y] = at(i / 16)
-    if (i) ctx.lineTo(x, y)
-    else ctx.moveTo(x, y)
-  }
-  ctx.stroke()
-  ctx.restore()
-  const span = 1 / (count + 0.6)
-  for (let i = 0; i < count; i++) {
-    const a = at(span * (i + 0.5))
-    const b = at(span * (i + 0.5) + span * 0.62)
-    const mx = (a[0] + b[0]) / 2
-    const my = (a[1] + b[1]) / 2
-    fill(ctx, poly([a, b, [mx - (b[1] - a[1]) * 0.9, my + (b[0] - a[0]) * 1.2]], 2), PAL.night)
-  }
 }
 
 export function buildOverlay(w, h) {
@@ -542,9 +387,9 @@ export function buildOverlay(w, h) {
   nctx.putImageData(img, 0, 0)
   ctx.drawImage(n, 0, 0, w, h)
   const v = ctx.createRadialGradient(w / 2, h * 0.48, h * 0.45, w / 2, h * 0.48, h * 0.95)
-  v.addColorStop(0, css(PAL.night, 0))
-  v.addColorStop(0.65, css(PAL.night, 0.1))
-  v.addColorStop(1, css(PAL.night, 0.4))
+  v.addColorStop(0, css(PAL.ink, 0))
+  v.addColorStop(0.65, css(PAL.ink, 0.08))
+  v.addColorStop(1, css(PAL.ink, 0.34))
   ctx.fillStyle = v
   ctx.fillRect(0, 0, w, h)
   return c
@@ -611,7 +456,7 @@ export function createMatte(w, h) {
   const sImg = sctx.createImageData(w, h)
   const m32 = new Uint32Array(mImg.data.buffer)
   const s32 = new Uint32Array(sImg.data.buffer)
-  const ink = (PAL.night[2] << 16) | (PAL.night[1] << 8) | PAL.night[0]
+  const ink = (PAL.ink[2] << 16) | (PAL.ink[1] << 8) | PAL.ink[0]
   const WOBBLE = 72
   const SHARP = 9
   const BAND = 30

@@ -38,6 +38,13 @@ export const TUNING = {
   cursorMargin: 6,
   flowerSize: 32,
   flowerMargin: 8,
+  flowerStroke: 120,
+  strokeEvery: 0.1,
+  brushStepMax: 24,
+  creativeZoom: 1.5,
+  creativeDeadZone: 0.28,
+  zoomFocusRate: 6,
+  hintReach: 48,
   owlWidth: 64,
   owlHeight: 72,
   bucketWidth: 40,
@@ -48,6 +55,9 @@ export const TUNING = {
   strokeStep: 3,
   strokePoints: 2000,
   craneStrokeLength: 400,
+  giftStrokeLength: 300,
+  flowerPoints: 400,
+  flowerPointStep: 2,
   craneArrive: 0.6,
   craneLift: 2.5,
   craneWidth: 96,
@@ -80,6 +90,7 @@ const approach = (v, target, amount) => (v < target ? Math.min(target, v + amoun
 const ease = (t) => t * t * (3 - 2 * t)
 const mix = (a, b, k) => a + (b - a) * k
 const near = (a, b) => Math.abs(a - b) < 0.5
+const progress = (now, start, seconds) => (seconds > 0 ? clamp((now - start) / seconds, 0, 1) : 1)
 
 const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
 const inside = (x, y, r, margin = 0) => x >= r.x - margin && x <= r.x + r.w + margin && y >= r.y - margin && y <= r.y + r.h + margin
@@ -108,11 +119,24 @@ export function stagedRecognizer() {
   return 'crane'
 }
 
+const PALETTE = ['#e4572e', '#f2c14e', '#4f9d69', '#3d7ea6', '#a05cc5']
+
+const HINTS = {
+  open: 'PRESS V TO PAINT',
+  paint: 'ARROWS MOVE  SPACE PAINT  V BACK',
+  grab: 'SPACE GRAB  V BACK',
+  drop: 'SPACE DROP  V BACK',
+  draw: 'HOLD SPACE TO DRAW',
+  back: 'V BACK',
+}
+
 const FREE_PLAY = [{ id: 'clouds', at: 0, until: Infinity, script: [{ t: 0, creative: true }] }]
 
-export function createEngine({ level, character, recognize = stagedRecognizer }) {
+function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   const T = { ...TUNING, ...(character?.tuning ?? {}) }
-  const solids = level.solids.map((s) => ({ x: s.x, y: s.y, w: s.w, h: s.h }))
+  const walls = level.solids.filter((s) => !s.oneWay).map((s) => ({ x: s.x, y: s.y, w: s.w, h: s.h }))
+  const ledges = level.solids.filter((s) => s.oneWay).map((s) => ({ x: s.x, y: s.y, w: s.w, h: s.h }))
+  const door = level.door ?? null
   const lost = (level.lost ?? []).map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h }))
   const entries = (level.beats?.length ? level.beats : FREE_PLAY).map((b) => ({
     id: b.id,
@@ -135,6 +159,7 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
     pushing: false,
     grabbing: false,
     mood: 'neutral',
+    visible: true,
     character: character?.id ?? 'pawn',
   }
 
@@ -173,7 +198,7 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
   const waiting = everyBody.filter((b) => thrownIds.has(b.id))
   const bodies = everyBody.filter((b) => !thrownIds.has(b.id))
 
-  const flowers = (level.flowers ?? []).map((f, i) => ({ id: f.id ?? `flower${i}`, x: f.x, y: f.y, w: T.flowerSize, h: T.flowerSize, painted: false }))
+  const flowers = (level.flowers ?? []).map((f, i) => ({ id: f.id ?? `flower${i}`, x: f.x, y: f.y, w: T.flowerSize, h: T.flowerSize, painted: false, progress: 0, strokes: [] }))
   const bucketBox = {
     x: level.bucket?.x ?? 0,
     y: level.bucket?.y ?? 0,
@@ -202,10 +227,13 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
     energy: flowers.length ? 0 : 1,
     bubble: null,
     sign: { x: 0, y: 0, key: '', visible: false },
-    palette: { visible: false },
+    palette: { visible: false, colors: [...(level.palette ?? PALETTE)], index: 0 },
+    night: 0,
+    next: false,
+    hint: null,
     drawing: { active: false, x: 0, y: 0, w: 0, h: 0, strokes },
     camera: { ...camera },
-    color: 1,
+    color: level.color ?? 1,
     dark: 0,
     events: [],
   }
@@ -213,6 +241,8 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
   const director = {
     lock: false,
     creative: false,
+    creativeZoom: T.creativeZoom,
+    hint: null,
     gate: null,
     owlPath: null,
     owlStart: 0,
@@ -237,7 +267,14 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
   let jumpHeld = false
   let creativeHeld = false
   let actionHeld = false
-  let pending = { creative: false, press: false, release: false }
+  let pending = { creative: false, press: false, release: false, pick: null, cycle: 0 }
+  let pickHeld = null
+  let cycleHeld = 0
+  let actionDown = false
+  let pointerLive = false
+  let strokeClock = 0
+  let focusPX = player.x + player.w / 2
+  let focusPY = player.y + player.h * T.chestHeight
   let lastPointer = null
   let pointerTarget = null
   let jumpBuffer = 0
@@ -274,6 +311,10 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
   let answer
   let crane = null
   let fresh = true
+  let gifted = false
+  let entered = false
+  let brushing = null
+  if (paletteIndex != null) state.palette.index = paletteIndex % state.palette.colors.length
 
   const emit = (type, x, y, extra) => state.events.push({ type, x, y, ...extra })
   const centerX = (o) => o.x + o.w / 2
@@ -283,7 +324,7 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
   const viewHeight = () => VIEW.height / camera.zoom
 
   function blockedAt(rect, ignore) {
-    for (const s of solids) if (overlap(rect, s)) return true
+    for (const s of walls) if (overlap(rect, s)) return true
     for (const b of bodies) if (b !== ignore && isBlock(b) && overlap(rect, b)) return true
     return false
   }
@@ -303,7 +344,7 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
       if (!overlap(body, o)) return
       body.x = dx > 0 ? Math.max(startX, Math.min(body.x, o.x - body.w)) : Math.min(startX, Math.max(body.x, o.x + o.w))
     }
-    for (const s of solids) hit(s)
+    for (const s of walls) hit(s)
     for (const o of bodies) if (o !== body && isBlock(o)) hit(o)
     if (!pushed) hit(player)
     const moved = body.x - startX
@@ -349,7 +390,7 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
     const sign = Math.sign(dx)
     const limit = director.gate === null ? level.width : Math.min(level.width, Math.max(director.gate, player.x + player.w))
     player.x = clamp(player.x + dx, 0, limit - player.w)
-    for (const s of solids) {
+    for (const s of walls) {
       if (!overlap(player, s) || tryStepUp(s)) continue
       player.x = sign > 0 ? s.x - player.w : s.x + s.w
       player.vx = 0
@@ -390,7 +431,8 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
       }
       player.vy = 0
     }
-    for (const s of solids) hit(s, true)
+    for (const s of walls) hit(s, true)
+    if (dy > 0) for (const s of ledges) if (before <= s.y + 0.01) hit(s, true)
     for (const b of bodies) {
       if (b.ghost) continue
       if (!b.oneWay) hit(b, false)
@@ -596,7 +638,8 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
         body.vy = 0
         body.grounded = true
       }
-      for (const s of solids) hit(s)
+      for (const s of walls) hit(s)
+      for (const s of ledges) if (previousBottom <= s.y + 0.01) hit(s)
       for (const o of bodies) {
         if (o === body || o.ghost || o.y < body.y) continue
         if (!o.oneWay || previousBottom <= o.y + 0.01) hit(o)
@@ -680,7 +723,7 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
     const rect = { x, y, w: body.w, h: body.h }
     if (rect.x < 0 || rect.x + rect.w > level.width) return false
     if (overlap(rect, player)) return false
-    for (const s of solids) if (overlap(rect, s)) return false
+    for (const s of walls) if (overlap(rect, s)) return false
     for (const b of bodies) if (b !== body && !b.ghost && overlap(rect, b)) return false
     return true
   }
@@ -741,7 +784,8 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
       cursor.px = cursor.x
       cursor.py = cursor.y
       cursor.visible = true
-      pointerTarget = null
+      pointerLive = false
+      actionDown = false
     }
     state.mode = mode
     emit('mode', centerX(player), player.y, { id: mode })
@@ -798,6 +842,13 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
 
   function judge() {
     const total = strokeLength(strokes)
+    if (entries[entryIndex]?.done?.gift) {
+      if (gifted || !state.drawing.active || total < T.giftStrokeLength) return
+      gifted = true
+      state.drawing.active = false
+      emit('gift', state.drawing.x + state.drawing.w / 2, state.drawing.y + state.drawing.h / 2)
+      return
+    }
     if (judging || crane || !state.drawing.active || total < judgedLength + T.craneStrokeLength) return
     judgedLength = total
     const result = recognize(strokes.map((s) => s.map((p) => ({ x: p.x, y: p.y }))))
@@ -842,18 +893,54 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
       emit('grab', centerX(body), body.y + body.h / 2, { id: body.id })
       return
     }
-    const size = T.flowerSize
-    const flower = flowers.find((f) => !f.painted && inside(cursor.x, cursor.y, { x: f.x, y: f.y, w: size, h: size }, T.flowerMargin))
-    if (flower) {
-      flower.painted = true
-      state.energy = flowers.filter((f) => f.painted).length / flowers.length
-      emit('paint', flower.x + size / 2, flower.y + size / 2, { id: flower.id })
-      return
-    }
+    if (flowerAt(cursor.x, cursor.y)) return
     if (state.drawing.active && inside(cursor.x, cursor.y, state.drawing) && strokes.reduce((n, s) => n + s.length, 0) < T.strokePoints) {
       stroke = [{ x: cursor.x, y: cursor.y }]
       strokes.push(stroke)
     }
+  }
+
+  function flowerAt(x, y) {
+    return flowers.find((f) => inside(x, y, f, T.flowerMargin))
+  }
+
+  function brush() {
+    strokeClock = Math.max(0, strokeClock - STEP)
+    const flower = actionDown && !carried && !stroke ? flowers.find((f) => inside(cursor.x, cursor.y, f, T.flowerMargin)) : null
+    if (!flower) {
+      brushing = null
+      return
+    }
+    const color = state.palette.colors[state.palette.index]
+    const point = { x: cursor.x - flower.x, y: cursor.y - flower.y }
+    const count = flower.strokes.reduce((n, line) => n + line.points.length, 0)
+    if (!brushing || brushing.flower !== flower || brushing.line.color !== color) {
+      if (count >= T.flowerPoints) return
+      brushing = { flower, line: { color, points: [point] } }
+      flower.strokes.push(brushing.line)
+      return
+    }
+    const last = brushing.line.points[brushing.line.points.length - 1]
+    const moved = Math.hypot(point.x - last.x, point.y - last.y)
+    if (moved < T.flowerPointStep) return
+    if (count < T.flowerPoints) brushing.line.points.push(point)
+    flower.progress = Math.min(1, flower.progress + Math.min(T.brushStepMax, moved) / T.flowerStroke)
+    if (strokeClock <= 0) {
+      strokeClock = T.strokeEvery
+      emit('stroke', cursor.x, cursor.y, { id: flower.id })
+    }
+    if (flower.painted || flower.progress < 1) return
+    flower.painted = true
+    state.energy = flowers.filter((f) => f.painted).length / flowers.length
+    emit('paint', flower.x + flower.w / 2, flower.y + flower.h / 2, { id: flower.id })
+  }
+
+  function pickColor(index) {
+    const n = state.palette.colors.length
+    const next = ((index % n) + n) % n
+    if (next === state.palette.index) return
+    state.palette.index = next
+    emit('color', cursor.x, cursor.y, { id: next })
   }
 
   function releaseAction() {
@@ -871,10 +958,12 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
     const scale = kx && ky ? Math.SQRT1_2 : 1
     cursor.x += kx * scale * T.cursorSpeed * STEP
     cursor.y += ky * scale * T.cursorSpeed * STEP
-    if (pointerTarget) {
+    if (kx || ky) pointerLive = false
+    if (pointerTarget?.fresh) pointerLive = true
+    if (pointerTarget) pointerTarget.fresh = false
+    if (pointerLive && pointerTarget) {
       cursor.x = camera.x + pointerTarget.x / camera.zoom
       cursor.y = camera.y + pointerTarget.y / camera.zoom
-      pointerTarget = null
     }
     cursor.x = clamp(cursor.x, camera.x, camera.x + viewWidth())
     cursor.y = clamp(cursor.y, camera.y, camera.y + viewHeight())
@@ -884,8 +973,17 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
       carried.y = cursor.y - carryOffset.y
       cursor.blocked = !fits(carried, carried.x, carried.y)
     }
-    if (edges.press) pressAction()
-    if (edges.release) releaseAction()
+    if (edges.pick !== null && edges.pick >= 1 && edges.pick <= state.palette.colors.length) pickColor(edges.pick - 1)
+    if (edges.cycle) pickColor(state.palette.index + edges.cycle)
+    if (edges.press) {
+      actionDown = true
+      pressAction()
+    }
+    if (edges.release) {
+      actionDown = false
+      releaseAction()
+    }
+    brush()
 
     if (stroke) {
       const last = stroke[stroke.length - 1]
@@ -906,7 +1004,18 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
   function runStep(step) {
     const now = state.time
     if ('lock' in step) director.lock = Boolean(step.lock)
-    if ('creative' in step) director.creative = Boolean(step.creative)
+    if ('creative' in step) {
+      director.creative = Boolean(step.creative)
+      director.creativeZoom = step.creative?.zoom ?? T.creativeZoom
+    }
+    if ('hint' in step) director.hint = step.hint ?? null
+    if ('visible' in step) player.visible = Boolean(step.visible)
+    if (step.next && hasNext) state.next = true
+    if (step.rise) emit('rise', bucketBox.x + bucketBox.w / 2, bucketBox.y, { r: step.rise.for ?? 1.5 })
+    if (step.burst) {
+      const at = step.burst === true ? {} : step.burst
+      emit('burst', at.x ?? bucketBox.x + bucketBox.w / 2, at.y ?? camera.y + viewHeight() * 0.2)
+    }
     if ('gate' in step) director.gate = step.gate ?? null
     if ('mood' in step) player.mood = step.mood
     if ('owl' in step) {
@@ -988,6 +1097,8 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
       return overlap(player, done.reach)
     }
     if (done.bucket) return state.bucket.visible && overlap(player, bucketBox)
+    if (done.gift) return gifted
+    if (done.enter) return entered
     return false
   }
 
@@ -999,7 +1110,12 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
     doneAt = null
     state.bubble = null
     director.bubbleUntil = Infinity
+    director.hint = null
     if (index >= entries.length) {
+      if (hasNext) {
+        state.next = true
+        return
+      }
       state.beat = 'done'
       state.beatTime = 0
       state.finished = true
@@ -1012,7 +1128,7 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
 
   function stepStory() {
     const now = state.time
-    if (!state.finished) {
+    if (!state.finished && !state.next) {
       const entry = entries[entryIndex]
       while (nextStep < entry.script.length && (entry.script[nextStep].t ?? 0) <= entryTime) runStep(entry.script[nextStep++])
       let over
@@ -1037,22 +1153,41 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
     }
     owl.vacuum = owl.visible && (director.owlVacuum || now < director.drainUntil)
     if (director.color) {
-      const k = clamp((now - director.color.start) / director.color.seconds, 0, 1)
+      const k = progress(now, director.color.start, director.color.seconds)
       state.color = mix(director.color.from, director.color.to, k)
       if (k >= 1) director.color = null
     }
     if (director.dark) {
-      const k = clamp((now - director.dark.start) / director.dark.seconds, 0, 1)
+      const k = progress(now, director.dark.start, director.dark.seconds)
       state.dark = mix(director.dark.from, director.dark.to, k)
       if (k >= 1) director.dark = null
     }
     camera.shake = 0
     if (director.shake) {
-      const k = (now - director.shake.start) / director.shake.seconds
+      const k = progress(now, director.shake.start, director.shake.seconds)
       if (k >= 1) director.shake = null
       else camera.shake = director.shake.strength * (1 - k)
     }
     state.locked = director.lock
+    state.night = level.night ? clamp((centerX(player) - level.night.from) / (level.night.to - level.night.from), 0, 1) : 0
+    state.hint = director.hint ?? autoHint()
+  }
+
+  function distanceTo(rect) {
+    const dx = Math.max(rect.x - cursor.x, 0, cursor.x - rect.x - rect.w)
+    const dy = Math.max(rect.y - cursor.y, 0, cursor.y - rect.y - rect.h)
+    return Math.hypot(dx, dy)
+  }
+
+  function autoHint() {
+    if (state.mode !== 'creative') return state.palette.visible && director.creative ? HINTS.open : null
+    if (carried) return HINTS.drop
+    const movable = bodies.filter((b) => b.movable && !b.ghost)
+    const toBody = Math.min(Infinity, ...movable.map(distanceTo))
+    const toFlower = Math.min(Infinity, ...flowers.filter((f) => !f.painted).map(distanceTo))
+    if (state.drawing.active) return toBody <= T.hintReach ? HINTS.grab : HINTS.draw
+    if (toBody === Infinity && toFlower === Infinity) return HINTS.back
+    return toBody < toFlower ? HINTS.grab : HINTS.paint
   }
 
   function cameraCenter() {
@@ -1072,7 +1207,8 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
     else if (feet() < floorY - T.cameraHeadroom) floorY = feet() + T.cameraHeadroom
     focusX += (centerX(player) - focusX) * (1 - Math.exp(-T.focusRate * STEP))
     look += (lookDir * T.lookAhead - look) * (1 - Math.exp(-T.lookRate * STEP))
-    const zoom = director.cam?.zoom ?? 1
+    const creative = state.mode === 'creative'
+    const zoom = creative ? director.creativeZoom : director.cam?.zoom ?? 1
     if (zoom !== zoomTo) {
       zoomFrom = camera.zoom
       zoomTo = zoom
@@ -1080,22 +1216,33 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
     }
     zoomClock = Math.min(1, zoomClock + STEP / T.zoomTime)
     camera.zoom = mix(zoomFrom, zoomTo, ease(zoomClock))
-    const onFigure = zoomTo > 1 && !(director.cam && director.cam.x != null && director.cam.y != null)
+    const onFigure = creative || (zoomTo > 1 && !(director.cam && director.cam.x != null && director.cam.y != null))
     chestBlend = approach(chestBlend, onFigure ? 1 : 0, STEP / T.zoomTime)
+    let aimX = centerX(player)
+    let aimY = player.y + player.h * T.chestHeight
+    if (creative) {
+      const slackX = (VIEW.width / zoomTo) * T.creativeDeadZone
+      const slackY = (VIEW.height / zoomTo) * T.creativeDeadZone
+      aimX = clamp(focusPX, cursor.x - slackX, cursor.x + slackX)
+      aimY = clamp(focusPY, cursor.y - slackY, cursor.y + slackY)
+    }
+    const pull = 1 - Math.exp(-T.zoomFocusRate * STEP)
+    focusPX += (aimX - focusPX) * pull
+    focusPY += (aimY - focusPY) * pull
     const target = cameraCenter()
     const blend = ease(clamp((state.time - director.camChanged) / T.cameraBlend, 0.02, 1))
     centerX0 += (target.x - centerX0) * (1 - Math.exp(-T.cameraRateX * blend * STEP))
     centerY0 += (target.y - centerY0) * (1 - Math.exp(-T.cameraRateY * blend * STEP))
     const k = ease(chestBlend)
-    const cx = mix(centerX0, centerX(player), k)
-    const cy = mix(centerY0, player.y + player.h * T.chestHeight, k)
+    const cx = mix(centerX0, focusPX, k)
+    const cy = mix(centerY0, focusPY, k)
     const w = viewWidth()
     const h = viewHeight()
     camera.x = level.width > w ? clamp(cx - w / 2, 0, level.width - w) : (level.width - w) / 2
     camera.y = level.height > h ? clamp(cy - h / 2, 0, level.height - h) : level.height - h
   }
 
-  const idle = { left: false, right: false, up: false, down: false, jump: false, grab: false, creative: false, action: false, pointer: null }
+  const idle = { left: false, right: false, up: false, down: false, jump: false, grab: false, creative: false, action: false, pick: null, cycle: 0, pointer: null }
 
   function step(input, edges) {
     for (const o of [player, owl, camera, cursor, ...bodies]) {
@@ -1108,7 +1255,14 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
     entryTime += STEP
     applyAnswer()
     stepCreative(input, edges)
-    const free = state.mode === 'play' && !director.lock
+    const waitsAtDoor = !state.finished && entries[entryIndex]?.done?.enter && door && !entered
+    if (waitsAtDoor && input.up && state.mode === 'play' && !director.lock && player.onGround && overlap(player, door)) {
+      entered = true
+      player.visible = false
+      player.vx = 0
+      emit('enter', door.x + door.w / 2, door.y + door.h / 2)
+    }
+    const free = state.mode === 'play' && !director.lock && player.visible
     stepPlayer(free ? input : idle, free && edges.jump)
     stepThrows()
     stepCrane()
@@ -1133,6 +1287,7 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
     p.pushing = player.pushing
     p.grabbing = player.grabbing
     p.mood = player.mood
+    p.visible = player.visible
     state.bodies.length = 0
     for (const b of bodies) {
       if (!b.view) b.view = { id: b.id, kind: b.kind, x: b.x, y: b.y, w: b.w, h: b.h, movable: b.movable, held: false }
@@ -1168,13 +1323,21 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
     creativeHeld = creative
     actionHeld = action
     const pointer = input.pointer
-    if (pointer && (!lastPointer || pointer.x !== lastPointer.x || pointer.y !== lastPointer.y)) pointerTarget = { x: pointer.x, y: pointer.y }
-    lastPointer = pointer ? { x: pointer.x, y: pointer.y } : null
+    const pointerMoved = pointer && (!lastPointer || pointer.x !== lastPointer.x || pointer.y !== lastPointer.y)
+    if (pointer) pointerTarget = { x: pointer.x, y: pointer.y, fresh: pointerMoved || Boolean(pointerTarget?.fresh) || (pointer.down && !lastPointer?.down) }
+    else pointerTarget = null
+    lastPointer = pointer ? { x: pointer.x, y: pointer.y, down: Boolean(pointer.down) } : null
+    const pick = input.pick ?? null
+    const cycle = input.cycle ?? 0
+    if (pick !== null && pick !== pickHeld) pending.pick = pick
+    if (cycle && cycle !== cycleHeld) pending.cycle = cycle
+    pickHeld = pick
+    cycleHeld = cycle
     while (accumulator >= STEP) {
       accumulator -= STEP
       step(input, { jump: jumpPressed, ...pending })
       jumpPressed = false
-      pending = { creative: false, press: false, release: false }
+      pending = { creative: false, press: false, release: false, pick: null, cycle: 0 }
     }
     if (jumpPressed) jumpBuffer = T.jumpBuffer
     publish(accumulator / STEP)
@@ -1191,6 +1354,33 @@ export function createEngine({ level, character, recognize = stagedRecognizer })
   camera.x = clamp(centerX0 - viewWidth() / 2, 0, Math.max(0, level.width - viewWidth()))
   camera.y = level.height > viewHeight() ? clamp(centerY0 - viewHeight() / 2, 0, level.height - viewHeight()) : level.height - viewHeight()
   publish(1)
+
+  const settle = () => {
+    fresh = false
+  }
+
+  return { state, update, settle }
+}
+
+export function createEngine({ level, levels, character, recognize = stagedRecognizer }) {
+  const list = levels ?? [level]
+  let index = 0
+  const make = (paletteIndex) => createWorld({ level: list[index], character, recognize, hasNext: index < list.length - 1, paletteIndex })
+  let world = make(null)
+  const state = { level: index, ...world.state }
+
+  function update(dt, input) {
+    world.update(dt, input)
+    if (world.state.next) {
+      const events = world.state.events
+      index += 1
+      world = make(world.state.palette.index)
+      world.settle()
+      world.state.events.unshift(...events)
+      world.state.events.push({ type: 'level', x: world.state.player.x, y: world.state.player.y, id: index })
+    }
+    Object.assign(state, world.state, { level: index })
+  }
 
   return { state, update }
 }

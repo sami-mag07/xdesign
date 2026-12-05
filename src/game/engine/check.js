@@ -1,6 +1,6 @@
 import { createEngine, TUNING } from './index.js'
 import { characters } from '../characters.js'
-import { testLevel } from './testLevel.js'
+import { testLevels } from './testLevel.js'
 
 const FLOOR = 416
 const WIDTH = 2400
@@ -50,6 +50,8 @@ function toInput(keys, flipped) {
     grab: keys.includes('G'),
     creative: keys.includes('V'),
     action: keys.includes('A'),
+    pick: /[1-5]/.test(keys) ? Number(keys.match(/[1-5]/)[0]) : null,
+    cycle: keys.includes('E') ? 1 : keys.includes('Q') ? -1 : 0,
     pointer: null,
   }
 }
@@ -741,7 +743,7 @@ function cameraChecks() {
 
 
 function driver(level, options = {}) {
-  const engine = createEngine({ level, ...options })
+  const engine = createEngine(level ? { level, ...options } : options)
   const log = []
   const tick = (keys = '', pointer = null, frames = 1) => {
     for (let i = 0; i < frames; i++) {
@@ -750,20 +752,23 @@ function driver(level, options = {}) {
     }
   }
   const screen = (x, y) => ({ x: (x - engine.state.camera.x) * engine.state.camera.zoom, y: (y - engine.state.camera.y) * engine.state.camera.zoom })
-  const click = (x, y) => {
-    tick('', { ...screen(x, y), down: false }, 2)
-    tick('', { ...screen(x, y), down: true }, 2)
-    tick('', { ...screen(x, y), down: false }, 2)
+  const at = (x, y, down = false, frames = 40) => {
+    for (let i = 0; i < frames; i++) tick('', { ...screen(x, y), down })
   }
-  const scribble = (x, y, width, lines) => {
-    tick('', { ...screen(x, y), down: false }, 2)
+  const click = (x, y) => {
+    at(x, y, false, 40)
+    at(x, y, true, 2)
+    at(x, y, false, 2)
+  }
+  const scribble = (x, y, width, lines, gap = 12) => {
+    at(x, y, false, 40)
     for (let line = 0; line < lines; line++) {
       for (let i = 0; i <= 12; i++) {
         const k = line % 2 === 0 ? i / 12 : 1 - i / 12
-        tick('', { ...screen(x + width * k, y + line * 12), down: true })
+        at(x + width * k, y + line * gap, true, 1)
       }
     }
-    tick('', { ...screen(x, y + lines * 12), down: false }, 2)
+    at(x, y + lines * gap, false, 2)
   }
   const until = (cond, keys = '', limit = 20) => {
     let n = 0
@@ -776,10 +781,11 @@ function driver(level, options = {}) {
   const tap = (keys) => {
     tick(keys, null, 2)
     tick('', null, 2)
+    if (keys === 'V') tick('', null, 60)
   }
   const count = (type) => log.filter((e) => e.type === type).length
   const body = (id) => engine.state.bodies.find((b) => b.id === id)
-  return { engine, state: engine.state, tick, click, scribble, screen, until, tap, count, body, log }
+  return { engine, state: engine.state, tick, at, click, scribble, screen, until, tap, count, body, log }
 }
 
 const clear = (a, b) => overlapDepth(a, b) <= 0.01
@@ -819,12 +825,37 @@ function creativeChecks() {
     d.tap('V')
     d.until((s) => s.cursor.x >= 352, 'R', 3)
     d.tap('A')
-    const first = d.state.flowers[0].painted && near(d.state.energy, 0.5, 0.001)
-    d.tap('A')
-    d.click(436, FLOOR - 16)
+    d.tick('A', null, 30)
+    d.tick('', null, 2)
+    const untouched = d.state.flowers[0].progress === 0 && !d.state.flowers[0].painted
+    d.tick('AR', null, 3)
+    d.tick('', null, 2)
+    const partial = d.state.flowers[0].progress > 0.05 && d.state.flowers[0].progress < 1 && !d.state.flowers[0].painted
+    d.tap('3')
+    d.until((s) => s.flowers[0].painted, (s, t) => (Math.floor(t * 6) % 2 === 0 ? 'AL' : 'AR'), 6)
+    d.tick('', null, 2)
+    const lines = d.state.flowers[0].strokes
+    const insideBox = lines.every((l) => l.points.every((q) => q.x >= -8.01 && q.x <= 40.01 && q.y >= -8.01 && q.y <= 40.01))
+    const first = d.state.flowers[0].painted && near(d.state.energy, 0.5, 0.001) && lines[0].color === d.state.palette.colors[0] && lines[lines.length - 1].color === d.state.palette.colors[2] && insideBox
+    d.tap('E')
+    d.scribble(424, FLOOR - 22, 24, 8, 2)
     const paints = d.log.filter((e) => e.type === 'paint')
-    check('creative: Space paints a flower, energy rises', first && paints[0]?.id === 'f1')
-    check('creative: a click paints too, energy is full after the last flower', d.state.energy === 1 && paints.length === 2 && paints[1].id === 'f2', `${paints.length} paint events`)
+    const strokes = d.log.filter((e) => e.type === 'stroke')
+    const gaps = strokes.slice(1).map((e, i) => e.time - strokes[i].time)
+    check('creative: a press without a stroke does not paint a flower', untouched)
+    check('creative: stroking with Space held and arrows fills a flower bit by bit', partial && first && paints[0]?.id === 'f1', `progress events ${strokes.length}`)
+    check('creative: stroking with the mouse paints too, energy is full after the last flower', d.state.energy === 1 && paints.length === 2 && paints[1].id === 'f2' && d.state.flowers[1].progress === 1, `${paints.length} paint events`)
+    check('creative: stroke events come at most every 0.1 s', strokes.length > 4 && Math.min(...gaps) > 0.099, `shortest gap ${fmt(Math.min(...gaps), 3)} s`)
+    const colours = d.log.filter((e) => e.type === 'color').map((e) => e.id)
+    check('creative: keys 1 to 5 and Q/E pick the colour, flowers keep the strokes in the colours used', colours.join() === '2,3' && d.state.palette.index === 3 && d.state.flowers[1].strokes.every((l) => l.color === d.state.palette.colors[3]) && d.state.palette.colors.length === 5, `colour events ${colours.join()}`)
+    d.tap('Q')
+    d.tap('Q')
+    d.tap('Q')
+    d.tap('Q')
+    const wrapped = d.state.palette.index === 4
+    d.tap('V')
+    d.tap('2')
+    check('creative: Q wraps around, colour keys do nothing outside creative mode', wrapped && d.state.palette.index === 4, `index ${d.state.palette.index}`)
   }
 
   {
@@ -833,7 +864,7 @@ function creativeChecks() {
     d.tap('V')
     d.click(532, 212)
     const holding = d.state.cursor.holding === 'cloud' && d.body('cloud').held
-    d.tick('', { ...d.screen(400, 352), down: false }, 4)
+    d.at(400, 352, false, 40)
     d.click(400, 352)
     const dropped = d.state.cursor.holding === null && !d.body('cloud').held
     const at = { ...d.body('cloud') }
@@ -853,21 +884,21 @@ function creativeChecks() {
     d.tick('', null, 30)
     d.tap('V')
     d.click(636, FLOOR - 50)
-    d.tick('', { ...d.screen(500, 300), down: false }, 4)
+    d.at(500, 300, false, 40)
     d.click(500, 300)
     d.tick('', null, 90)
     const fell = near(d.body('plank').y, FLOOR - 96, 0.01) && d.count('drop') === 1
     check('creative: a dropped plank falls to the ground', fell, `plank at ${fmt(d.body('plank').x)},${fmt(d.body('plank').y)}`)
 
     d.click(d.body('plank').x + 16, d.body('plank').y + 40)
-    d.tick('', { ...d.screen(520, FLOOR + 30), down: false }, 4)
+    d.at(520, FLOOR + 30, false, 40)
     d.click(520, FLOOR + 30)
     d.tick('', null, 90)
     const plank = d.body('plank')
     check('creative: a plank cannot be dropped into the ground', !plank.held && d.engine.state.cursor.holding === null && plank.y + plank.h <= FLOOR + 0.01, `plank bottom ${fmt(plank.y + plank.h)}`)
 
     d.click(plank.x + 16, plank.y + 40)
-    d.tick('', { ...d.screen(312, FLOOR - 40), down: false }, 4)
+    d.at(312, FLOOR - 40, false, 40)
     const blocked = d.state.cursor.blocked
     d.click(312, FLOOR - 40)
     d.tick('', null, 90)
@@ -877,7 +908,7 @@ function creativeChecks() {
     check('creative: a body without movable cannot be grabbed', d.state.cursor.holding === null)
 
     d.click(d.body('plank').x + 16, d.body('plank').y + 40)
-    d.tick('', { ...d.screen(560, 250), down: false }, 4)
+    d.at(560, 250, false, 40)
     d.tap('V')
     d.tick('', null, 90)
     check('creative: leaving while holding drops the body', d.state.mode === 'play' && !d.body('plank').held && near(d.body('plank').y, FLOOR - 96, 0.01))
@@ -887,10 +918,10 @@ function creativeChecks() {
     const d = driver(build())
     d.tick('', null, 30)
     d.tap('V')
-    d.tick('', { ...d.screen(636, FLOOR - 50), down: false }, 3)
-    d.tick('', { ...d.screen(636, FLOOR - 50), down: true }, 3)
-    for (let i = 0; i <= 10; i++) d.tick('', { ...d.screen(636 - i * 12, FLOOR - 50 - i * 8), down: true })
-    d.tick('', { ...d.screen(516, FLOOR - 130), down: false }, 3)
+    d.at(636, FLOOR - 50, false, 40)
+    d.at(636, FLOOR - 50, true, 3)
+    for (let i = 0; i <= 10; i++) d.at(636 - i * 12, FLOOR - 50 - i * 8, true, 1)
+    d.at(516, FLOOR - 130, false, 40)
     check('creative: press, drag and release also moves a body', d.count('grab') === 1 && d.count('drop') === 1 && d.body('plank').x < 540)
   }
 
@@ -1006,7 +1037,7 @@ function craneChecks() {
       for (const [id, to] of [['p1', 420], ['p2', 470]]) {
         const b = drag.body(id)
         drag.click(b.x + 16, b.y + 40)
-        drag.tick('', { ...drag.screen(to, FLOOR - 140), down: false }, 4)
+        drag.at(to, FLOOR - 140, false, 40)
         drag.click(to, FLOOR - 140)
       }
       drag.tick('', null, 90)
@@ -1075,8 +1106,9 @@ function characterChecks() {
 function storyRun() {
   const G = 32
   const floor = 12 * G
-  const d = driver(testLevel)
+  const d = driver(null, { levels: testLevels })
   const s = d.state
+  const testLevel = testLevels[0]
   const walk = (st, t) => (st.player.x < 17 * G ? pulse('R', 'RJ')(null, t) : 'R')
 
   const x0 = s.player.x
@@ -1094,10 +1126,10 @@ function storyRun() {
   d.tick('', null, 60)
   const hint = s.bubble?.text
   d.tap('V')
-  for (const f of testLevel.flowers) d.click(f.x + 16, f.y + 16)
+  for (const f of testLevel.flowers) d.scribble(f.x + 4, f.y + 10, 24, 8, 2)
   const energy = s.energy
   d.until((st) => st.beat === 'planks', '', 3)
-  check('story: energy waits for the flowers, then moves on', hint === 'Out of energy. Paint the flowers.' && energy === 1 && s.beat === 'planks' && Math.abs(s.camera.zoom - 1) < 0.02, `beat ${s.beat}`)
+  check('story: energy waits for the flowers, then moves on', hint === 'Out of energy. Paint the flowers.' && energy === 1 && s.beat === 'planks' && s.mode === 'creative', `beat ${s.beat}`)
 
   d.tap('V')
   d.until((st) => st.drawing.active, walk, 5)
@@ -1107,7 +1139,7 @@ function storyRun() {
   d.tap('V')
   d.scribble(18 * G, 4 * G, 150, 4)
   d.until((st) => st.beat === 'clouds', '', 6)
-  check('story: planks are thrown, block the way and the crane clears it', held && d.count('crane') === 1 && s.beat === 'clouds' && s.owl.visible, `figure was at ${fmt(s.player.x)}`)
+  check('story: planks are thrown, block the way and the crane clears it', held && d.count('crane') === 1 && s.beat === 'run', `figure was at ${fmt(s.player.x)}`)
 
   d.tap('V')
   d.until((st) => st.player.x >= 26 * G, walk, 12)
@@ -1116,16 +1148,79 @@ function storyRun() {
   const place = (id, x) => {
     const b = d.body(id)
     d.click(b.x + 20, b.y + 12)
-    d.tick('', { ...d.screen(x + 20, floor + 12), down: false }, 4)
+    d.at(x + 20, floor + 12, false, 40)
     d.click(x + 20, floor + 12)
   }
   place('cloudA', 28 * G)
   place('cloudB', 31 * G)
   const bridge = near(d.body('cloudA').y, floor, 0.01) && near(d.body('cloudB').x, 31 * G, 0.01)
   d.tap('V')
-  d.until((st) => st.beat === 'colour', 'R', 12)
-  check('story: clouds are placed as a bridge and carry the figure across', bridge && s.beat === 'colour' && d.count('respawn') === 0, `clouds ${fmt(d.body('cloudA').x)},${fmt(d.body('cloudA').y)} and ${fmt(d.body('cloudB').x)},${fmt(d.body('cloudB').y)}`)
+  const nightBefore = s.night
+  let nightMid = null
+  d.until((st) => {
+    if (nightMid === null && st.player.x + PLAYER_W / 2 >= 38 * G) nightMid = st.night
+    return st.beat === 'hut'
+  }, 'R', 14)
+  check('story: clouds are placed as a bridge and carry the figure across', bridge && s.beat === 'hut' && d.count('respawn') === 0, `clouds ${fmt(d.body('cloudA').x)},${fmt(d.body('cloudA').y)} and ${fmt(d.body('cloudB').x)},${fmt(d.body('cloudB').y)}`)
+  d.until((st) => st.player.x >= 50 * G + 8, 'R', 10)
+  check("story: day turns to night with the figure's x", nightBefore === 0 && near(nightMid, 0.5, 0.03) && s.night === 1, `night ${fmt(nightBefore, 2)} / ${fmt(nightMid ?? -1, 2)} / ${fmt(s.night, 2)}`)
+  d.tick('', null, 30)
+  const levelBefore = s.level
+  d.tick('U', null, 3)
+  d.tick('', null, 20)
+  const inside = d.count('enter') === 1 && s.player.visible === false && s.beat === 'hut'
+  let darkest = 0
+  let zzz = false
+  d.until((st) => {
+    if (st.level === 0) darkest = Math.max(darkest, st.dark)
+    if (st.bubble?.text === 'Zzz') zzz = true
+    return st.level === 1
+  }, 'R', 8)
+  const switched = d.log.filter((e) => e.type === 'level')
+  check('story: Up at the door lets the figure into the hut, it sleeps, level 2 starts', levelBefore === 0 && inside && darkest > 0.95 && zzz && s.level === 1 && switched.length === 1 && switched[0].id === 1 && s.beat === 'morning' && s.player.visible && s.color === 0 && s.dark === 1, `level ${s.level} beat ${s.beat}`)
 
+  const two = testLevels[1]
+  const startY = s.camera.y
+  d.until((st) => st.beat === 'climb', '', 4)
+  check('level 2: morning fades in, the view starts at the bottom of the tall world', s.dark < 0.05 && s.palette.visible && near(startY, two.height - 486, 0.01), `dark ${fmt(s.dark, 2)} camera y ${fmt(startY)}`)
+  let outside = -Infinity
+  let through = 0
+  const branches = two.solids.filter((b) => b.oneWay)
+  const standing = (st) => (st.player.onGround ? branches.findIndex((b) => near(st.player.y + PLAYER_H, b.y, 0.6)) + 1 : -1)
+  d.until(
+    (st) => {
+      const c = st.camera
+      outside = Math.max(outside, -c.x, -c.y, c.x + 640 / c.zoom - two.width, c.y + 486 / c.zoom - two.height)
+      through = Math.max(through, standing(st))
+      return through === branches.length
+    },
+    (st, t) => {
+      const on = standing(st)
+      const from = on >= 1 ? branches[on - 1] : null
+      const goal = branches[Math.max(0, on === -1 ? through : on)]
+      const aim = goal.x + Math.min(goal.w, 96) / 2
+      const dx = aim - (st.player.x + PLAYER_W / 2)
+      const move = dx > 4 ? 'R' : dx < -4 ? 'L' : ''
+      if (!st.player.onGround) return move + 'J'
+      const ready = from ? (dx > 0 ? st.player.x >= from.x + from.w - PLAYER_W - 34 : st.player.x <= from.x + 34) : Math.abs(dx) < 30
+      return ready ? move + (Math.floor(t * 30) % 2 === 0 ? 'J' : '') : move
+    },
+    40,
+  )
+  d.tick('', null, 180)
+  const climbedCam = s.camera.y
+  check('level 2: the figure climbs the branches from below, one-way', through === branches.length, `${through} of ${branches.length} branches`)
+  check('level 2: the camera follows upwards and stays inside the world', climbedCam < startY - 200 && near(climbedCam, 16 * G - 486 * TUNING.cameraFloor, 2) && outside < 0.01, `camera y ${fmt(startY)} to ${fmt(climbedCam)}`)
+  d.until((st) => st.beat === 'owl', 'R', 8)
+  d.tick('R', null, 120)
+  const gated = s.player.x + PLAYER_W <= 18 * G + 0.5
+  d.tap('V')
+  d.scribble(13 * G, 11 * G, 120, 4)
+  d.tick('', null, 10)
+  const gift = d.count('gift')
+  d.until((st) => st.beat === 'colour', '', 4)
+  check('level 2: a drawing next to the owl counts as the gift', gated && gift === 1 && s.beat === 'colour' && d.count('crane') === 1, `gift events ${gift}`)
+  d.tap('V')
   let shake = 0
   let dark = 0
   const reached = d.until((st) => {
@@ -1133,8 +1228,9 @@ function storyRun() {
     dark = Math.max(dark, st.dark)
     return st.finished
   }, 'R', 30)
-  check('story: the owl leaves the bucket, the screen shakes, goes dark and colour floods back', reached && s.beat === 'done' && shake > 4 && dark > 0.95 && d.count('flood') === 1 && s.color === 1 && s.bucket.visible && s.player.mood === 'happy', `shake ${fmt(shake)} dark ${fmt(dark, 2)} colour ${fmt(s.color, 2)}`)
-  metric('test level story, played by script', s.time, 's')
+  const order = d.log.filter((e) => ['rise', 'burst', 'flood'].includes(e.type)).map((e) => e.type).join(' ')
+  check('level 2: bucket, rise, burst, then the colour floods back', reached && s.beat === 'done' && shake > 4 && dark > 0.95 && order === 'rise burst flood' && s.color === 1 && s.bucket.visible && s.player.mood === 'happy', `order "${order}" colour ${fmt(s.color, 2)}`)
+  metric('both test levels, played by script, time in level 2', s.time, 's')
   const kinds = [...new Set(d.log.map((e) => e.type))].sort().join(' ')
   metric('event types seen in the story', kinds)
 }
@@ -1188,6 +1284,79 @@ function zoomChecks() {
   }
 }
 
+function creativeViewChecks() {
+  const level = makeLevel({
+    spawnX: 1200,
+    flowers: [{ id: 'f1', x: 1260, y: FLOOR - 32 }],
+    bodies: [{ id: 'cloud', kind: 'cloud', x: 1000, y: 260, w: 64, h: 24, movable: true }],
+    beats: [
+      { id: 'sad', at: 0, until: 1, script: [{ t: 0, palette: true }] },
+      { id: 'energy', at: 1, until: 16, script: [{ t: 0, creative: true }] },
+      { id: 'planks', at: 16, until: 34, script: [{ t: 0, creative: { zoom: 1.2 } }, { t: 6, drawing: { x: 1100, y: 150, w: 300, h: 150 } }, { t: 12, hint: 'CUSTOM HINT' }] },
+      { id: 'clouds', at: 34, until: Infinity, script: [{ t: 0, creative: true, drawing: null }] },
+    ],
+  })
+  const d = driver(level)
+  const inWorld = () => {
+    const c = d.state.camera
+    return Math.max(-c.x, -c.y, c.x + 640 / c.zoom - level.width, c.y + 486 / c.zoom - level.height)
+  }
+  d.tick('', null, 30)
+  const early = d.state.hint
+  d.tick('', null, 45)
+  const offer = d.state.hint
+  let reached = null
+  let outside = -Infinity
+  let biggest = 0
+  let last = null
+  d.tick('V', null, 2)
+  for (let i = 0; i < 80; i++) {
+    d.tick()
+    const c = d.state.camera
+    if (reached === null && c.zoom >= 1.499) reached = i / 60
+    outside = Math.max(outside, inWorld())
+    const sx = (d.state.cursor.x - c.x) * c.zoom
+    if (last !== null) biggest = Math.max(biggest, Math.abs(sx - last))
+    last = sx
+  }
+  const c = d.state.camera
+  const centred = Math.abs((d.state.cursor.x - c.x) * c.zoom - 320) < 2
+  check('hint: nothing before the palette, then PRESS V TO PAINT once creative mode is allowed', early === null && offer === 'PRESS V TO PAINT', `${early} / ${offer}`)
+  check('creative zoom: moves in to 1.5 on the cursor within about 0.8 s', reached !== null && reached < 0.9 && centred && biggest < 8, `reached after ${fmt(reached ?? 0, 2)} s`)
+  const paintHint = d.state.hint
+  const camBefore = d.state.camera.x
+  d.tick('R', null, 12)
+  const calm = Math.abs(d.state.camera.x - camBefore) < 0.5
+  d.tick('L', null, 400)
+  outside = Math.max(outside, inWorld())
+  const followed = d.state.camera.x < camBefore - 200 && d.state.cursor.x >= d.state.camera.x - 0.01
+  check('creative zoom: small cursor moves leave the view calm, long ones pull it along', calm && followed, `camera ${fmt(camBefore)} to ${fmt(d.state.camera.x)}`)
+  d.tap('V')
+  d.tick('', null, 30)
+  outside = Math.max(outside, inWorld())
+  check('creative zoom: back to 1 after leaving, view never outside the world', Math.abs(d.state.camera.zoom - 1) < 0.001 && outside < 0.01, `worst ${fmt(outside, 2)} px`)
+
+  d.until((s) => s.beat === 'planks', '', 20)
+  d.tap('V')
+  d.tick('', null, 30)
+  check('creative zoom: the script can set a wider view for a beat', Math.abs(d.state.camera.zoom - 1.2) < 0.001, `zoom ${fmt(d.state.camera.zoom, 2)}`)
+  d.at(1032, 272, false, 40)
+  const grabHint = d.state.hint
+  d.click(1032, 272)
+  const dropHint = d.state.hint
+  d.click(1032, 272)
+  d.until((s) => s.drawing.active, '', 8)
+  d.at(1300, 200, false, 40)
+  const drawHint = d.state.hint
+  d.until((s) => s.hint === 'CUSTOM HINT', '', 8)
+  const custom = d.state.hint
+  d.until((s) => s.beat === 'clouds', '', 10)
+  d.at(1270, FLOOR - 16, false, 40)
+  const backToPaint = d.state.hint
+  check('hint: follows the situation in creative mode', paintHint === 'ARROWS MOVE  SPACE PAINT  V BACK' && grabHint === 'SPACE GRAB  V BACK' && dropHint === 'SPACE DROP  V BACK' && drawHint === 'HOLD SPACE TO DRAW' && backToPaint === 'ARROWS MOVE  SPACE PAINT  V BACK', [paintHint, grabHint, dropHint, drawHint, backToPaint].join(' | '))
+  check('hint: a script hint wins until the beat changes', custom === 'CUSTOM HINT')
+}
+
 movementMetrics()
 crateMetrics()
 hangChecks()
@@ -1199,6 +1368,7 @@ cameraChecks()
 
 zoomChecks()
 creativeChecks()
+creativeViewChecks()
 characterChecks()
 storyRun()
 await craneChecks()

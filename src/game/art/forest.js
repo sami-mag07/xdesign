@@ -1,0 +1,556 @@
+import { PAL, TONE, SKY_DAY, mix, css, fill, face, poly, box, disc, turn, solid, SUN, cloud } from './kit.js'
+
+export const FLOWER_TONES = [PAL.coral, PAL.mustard, PAL.pink, PAL.violet, PAL.blue, PAL.cream]
+export const HILL_FAR = mix(PAL.mist, PAL.skyLight, 0.6)
+export const HILL_NEAR = mix(PAL.mist, PAL.skyLight, 0.3)
+export const FAR_TREES = mix(PAL.mist, PAL.skyLight, 0.12)
+
+function stroke(ctx, tone, width, draw) {
+  ctx.save()
+  ctx.strokeStyle = css(tone)
+  ctx.lineWidth = width
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ctx.beginPath()
+  draw(ctx)
+  ctx.stroke()
+  ctx.restore()
+}
+
+export function sky(ctx, th, width, height, r) {
+  const tones = th.sky
+  const tint = c => (th.sky === SKY_DAY ? th.ink(c) : th.greySky ? th.greySky(c) : c)
+  ctx.fillStyle = css(tint(tones.top))
+  ctx.fillRect(0, 0, width, height)
+  ctx.fillStyle = css(tint(tones.low))
+  ctx.beginPath()
+  ctx.moveTo(0, height)
+  for (let x = 0; x <= width + 16; x += 16) ctx.lineTo(x, 170 + 16 * Math.sin(x / 130) + 7 * Math.sin(x / 47))
+  ctx.lineTo(width, height)
+  ctx.closePath()
+  ctx.fill()
+  for (let x = 110; x < width; x += 760) fill(ctx, disc(x, 84, 44), tint(tones.orb))
+  for (let x = 250 + r() * 60; x < width; x += 230 + r() * 150) cloud(ctx, { ink: tint }, x, 40 + r() * 90, 130 + r() * 90, tones.cloud)
+}
+
+export function canopy(ctx, th, tone, width, height, base, small, big, r, dip = null) {
+  ctx.fillStyle = css(th.ink(tone))
+  ctx.beginPath()
+  ctx.rect(-10, base + (dip ? dip.depth : 0), width + 20, height - base)
+  let x = -20
+  while (x < width + 40) {
+    const open = dip ? Math.max(0, Math.sin(x / dip.period + dip.phase)) ** 2 : 0
+    const rad = (small + r() * (big - small)) * (1 - open * 0.45)
+    const y = base + open * (dip ? dip.depth : 0) - rad * 0.2 - r() * rad * 0.5
+    ctx.moveTo(x + rad, y)
+    ctx.arc(x, y, rad, 0, Math.PI * 2)
+    x += rad * (1 + r() * 0.5)
+  }
+  ctx.fill()
+}
+
+export function tree(ctx, th, kind, x, base, h, size, tone, trunkTone, glint = null, lean = 0) {
+  const top = base - h
+  const tx = x + lean
+  const bark = th.ink(trunkTone)
+  stroke(ctx, bark, size * 0.2, c => {
+    c.moveTo(x, base + 6)
+    c.quadraticCurveTo(x - lean * 0.7, base - h * 0.5, tx, top + size * 0.2)
+  })
+  const side = lean >= 0 ? 1 : -1
+  stroke(ctx, bark, size * 0.1, c => {
+    c.moveTo(x - lean * 0.25, base - h * 0.46)
+    c.quadraticCurveTo(x + side * size * 0.34, base - h * 0.52, x + side * size * 0.56, base - h * 0.68)
+  })
+  const blobs = kind === 'broad'
+    ? [[tx, top, 1, 0.6], [tx - size * 0.82, top + size * 0.3, 0.62, 0.44], [tx + size * 0.86, top + size * 0.24, 0.66, 0.46], [x + side * size * 0.6, base - h * 0.72, 0.36, 0.27]]
+    : kind === 'tall'
+      ? [[tx, top + size * 0.2, 0.5, 0.78], [tx + size * 0.08, top + size * 1.02, 0.62, 0.7], [tx - size * 0.04, top - size * 0.44, 0.33, 0.5], [x + side * size * 0.58, base - h * 0.7, 0.3, 0.3]]
+      : [[tx, top, 0.6, 0.3], [tx - size * 0.08, top + size * 0.52, 0.86, 0.34], [tx + size * 0.06, top + size * 1.06, 1.08, 0.38], [x + side * size * 0.6, base - h * 0.7, 0.36, 0.22]]
+  ctx.fillStyle = css(th.ink(tone))
+  ctx.beginPath()
+  for (const [cx, cy, rx, ry] of blobs) {
+    ctx.moveTo(cx + size * rx, cy)
+    ctx.ellipse(cx, cy, size * rx, size * ry, 0, 0, Math.PI * 2)
+  }
+  ctx.fill()
+  if (glint) {
+    const [cx, cy, rx, ry] = blobs[0]
+    ctx.fillStyle = css(th.ink(glint))
+    ctx.beginPath()
+    ctx.ellipse(cx - size * rx * 0.3, cy - size * ry * 0.26, size * rx * 0.42, size * ry * 0.42, 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+}
+
+export function shaft(ctx, x, width, height, slant) {
+  ctx.fillStyle = css(PAL.cream, 0.14)
+  ctx.beginPath()
+  ctx.moveTo(x, -10)
+  ctx.lineTo(x + width, -10)
+  ctx.lineTo(x + width * 1.5 - slant, height)
+  ctx.lineTo(x - slant, height)
+  ctx.closePath()
+  ctx.fill()
+}
+
+export function hut(ctx, th, x, base, w = 168, h = 112, glow = 0) {
+  const wall = th.ink(TONE.wood)
+  const dark = th.ink(TONE.woodDark)
+  fill(ctx, box(x + w * 0.66, base - h - 58, 20, 50, 3), dark)
+  fill(ctx, box(x + 6, base - h, w - 12, h + 4, 5), wall)
+  ctx.fillStyle = css(dark)
+  for (let i = 1; i < 4; i++) ctx.fillRect(x + 6, base - h + (h * i) / 4, w - 12, 2.5)
+  fill(ctx, poly([[x - 16, base - h + 6], [x + w + 16, base - h + 6], [x + w * 0.5, base - h - 70]], 8), th.ink(mix(TONE.woodDark, PAL.ink, 0.35)))
+  const doorX = x + w * 0.24
+  fill(ctx, archWindowPath(doorX - 17, base - 62, 34, 64), th.ink(mix(TONE.woodDark, PAL.ink, 0.45)))
+  fill(ctx, disc(doorX + 9, base - 28, 2.4), th.ink(PAL.mustard))
+  const winX = x + w * 0.66
+  const light = mix(th.ink([120, 150, 160]), [255, 214, 120], glow)
+  if (glow > 0) fill(ctx, disc(winX, base - 56, 34), [255, 214, 120], 0.2 * glow)
+  fill(ctx, box(winX - 20, base - 76, 40, 40, 5), dark)
+  fill(ctx, box(winX - 15, base - 71, 30, 30, 3), light)
+  ctx.fillStyle = css(dark)
+  ctx.fillRect(winX - 1.5, base - 71, 3, 30)
+  ctx.fillRect(winX - 15, base - 57.5, 30, 3)
+}
+
+function archWindowPath(x, y, w, h) {
+  return (ctx, ox = 0, oy = 0) => {
+    ctx.moveTo(x + ox, y + h + oy)
+    ctx.lineTo(x + ox, y + w / 2 + oy)
+    ctx.arc(x + w / 2 + ox, y + w / 2 + oy, w / 2, Math.PI, Math.PI * 2)
+    ctx.lineTo(x + w + ox, y + h + oy)
+    ctx.closePath()
+  }
+}
+
+function truss(ctx, tone, x0, y0, x1, y1, thick) {
+  const len = Math.hypot(x1 - x0, y1 - y0)
+  const ux = (x1 - x0) / len
+  const uy = (y1 - y0) / len
+  const nx = -uy * thick * 0.5
+  const ny = ux * thick * 0.5
+  stroke(ctx, tone, 3.5, c => {
+    c.moveTo(x0 + nx, y0 + ny)
+    c.lineTo(x1 + nx, y1 + ny)
+    c.moveTo(x0 - nx, y0 - ny)
+    c.lineTo(x1 - nx, y1 - ny)
+  })
+  const cells = Math.max(1, Math.round(len / thick))
+  stroke(ctx, tone, 2.5, c => {
+    for (let i = 0; i <= cells; i++) {
+      const t = i / cells
+      const px = x0 + (x1 - x0) * t
+      const py = y0 + (y1 - y0) * t
+      const flip = i % 2 ? 1 : -1
+      if (i === 0) c.moveTo(px + nx * flip, py + ny * flip)
+      else c.lineTo(px + nx * flip, py + ny * flip)
+    }
+  })
+}
+
+export function towerCrane(ctx, th, o) {
+  const yellow = th.ink(PAL.mustard)
+  const grey = th.ink(TONE.metal)
+  const ink = th.ink(PAL.ink)
+  const { mastX, groundY, jibY, trolleyX, hookY } = o
+  const dir = trolleyX < mastX ? -1 : 1
+  const reach = Math.abs(trolleyX - mastX) + 46
+  fill(ctx, poly([[mastX - 44, groundY + 2], [mastX + 44, groundY + 2], [mastX + 16, groundY - 22], [mastX - 16, groundY - 22]], 4), grey)
+  fill(ctx, box(mastX - 52, groundY - 6, 26, 9, 3), grey)
+  fill(ctx, box(mastX + 26, groundY - 6, 26, 9, 3), grey)
+  truss(ctx, yellow, mastX, groundY - 20, mastX, jibY, 20)
+  truss(ctx, yellow, mastX - dir * 8, jibY, mastX + dir * reach, jibY, 16)
+  truss(ctx, yellow, mastX + dir * 8, jibY, mastX - dir * 78, jibY, 16)
+  fill(ctx, box(mastX - dir * 78 - (dir > 0 ? 0 : 30), jibY + 4, 30, 24, 4), grey)
+  const apexY = jibY - 52
+  fill(ctx, poly([[mastX - 10, jibY - 6], [mastX + 10, jibY - 6], [mastX + 3, apexY], [mastX - 3, apexY]], 2), yellow)
+  stroke(ctx, ink, 2, c => {
+    c.moveTo(mastX, apexY + 2)
+    c.lineTo(mastX + dir * reach * 0.72, jibY - 8)
+    c.moveTo(mastX, apexY + 2)
+    c.lineTo(mastX - dir * 70, jibY - 8)
+  })
+  fill(ctx, box(mastX + dir * 12 - (dir > 0 ? 0 : 30), jibY + 12, 30, 30, 5), yellow)
+  fill(ctx, box(mastX + dir * 17 - (dir > 0 ? 0 : 20), jibY + 17, 20, 13, 3), th.ink(PAL.cream))
+  fill(ctx, box(trolleyX - 14, jibY + 5, 28, 12, 4), th.ink(PAL.coral))
+  stroke(ctx, ink, 2, c => {
+    c.moveTo(trolleyX - 5, jibY + 16)
+    c.lineTo(trolleyX - 1, hookY - 14)
+    c.moveTo(trolleyX + 5, jibY + 16)
+    c.lineTo(trolleyX + 1, hookY - 14)
+  })
+  fill(ctx, box(trolleyX - 7, hookY - 16, 14, 10, 3), th.ink(PAL.coral))
+  stroke(ctx, ink, 3, c => c.arc(trolleyX - 3, hookY - 2, 5, -0.6, Math.PI * 0.95))
+}
+
+export function driftLeaf(ctx, x, y, angle, tone) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(angle)
+  ctx.fillStyle = css(tone)
+  ctx.beginPath()
+  ctx.ellipse(0, 0, 7, 3.4, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+}
+
+export function bigTree(ctx, th, x, base, height) {
+  const bark = th.ink(mix(PAL.deep, PAL.ink, 0.25))
+  const leaf = th.ink(PAL.petrol)
+  fill(ctx, poly([[x - 46, base + 10], [x + 50, base + 10], [x + 30, base - height * 0.5], [x + 34, base - height], [x - 30, base - height], [x - 26, base - height * 0.5]], 10), bark)
+  fill(ctx, poly([[x - 26, base - height * 0.56], [x - 150, base - height * 0.62], [x - 154, base - height * 0.66], [x - 26, base - height * 0.7]], 5), bark)
+  fill(ctx, poly([[x + 28, base - height * 0.72], [x + 120, base - height * 0.86], [x + 118, base - height * 0.9], [x + 28, base - height * 0.84]], 5), bark)
+  ctx.fillStyle = css(leaf)
+  ctx.beginPath()
+  disc(x, base - height - 20, 96)(ctx)
+  disc(x - 110, base - height + 10, 70)(ctx)
+  disc(x + 110, base - height + 4, 76)(ctx)
+  disc(x - 170, base - height * 0.66 - 6, 30)(ctx)
+  ctx.fill()
+  fill(ctx, disc(x - 36, base - height - 50, 34), th.ink(PAL.teal))
+  fill(ctx, disc(x + 6, base - height * 0.36, 9), th.ink(PAL.ink))
+}
+
+export function bush(ctx, th, x, base, r, tone) {
+  ctx.fillStyle = css(th.ink(tone))
+  ctx.beginPath()
+  disc(x, base - r * 0.7, r)(ctx)
+  disc(x - r * 0.9, base - r * 0.3, r * 0.7)(ctx)
+  disc(x + r * 0.95, base - r * 0.36, r * 0.74)(ctx)
+  ctx.rect(x - r * 1.6, base - r * 0.3, r * 3.3, r * 0.5)
+  ctx.fill()
+}
+
+export function hills(ctx, th, tone, width, height, base, swell, period, phase) {
+  ctx.fillStyle = css(th.ink(tone))
+  ctx.beginPath()
+  ctx.moveTo(-10, height)
+  for (let x = -10; x <= width + 16; x += 8) {
+    ctx.lineTo(x, base - swell * (0.5 + 0.5 * Math.sin(x / period + phase)) - swell * 0.3 * Math.sin(x / (period * 0.43) + phase * 2))
+  }
+  ctx.lineTo(width + 10, height)
+  ctx.closePath()
+  ctx.fill()
+}
+
+export function flowerPose(x, base, kind, height, sway, droop) {
+  const dir = kind % 2 ? 1 : -1
+  return { x: x + sway + dir * droop * height * 0.34, y: base - height + droop * height * 0.34, rot: dir * droop * 2.3, dir }
+}
+
+export function flowerHead(ctx, kind) {
+  if (kind % 3 === 0) {
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2
+      disc(Math.cos(a) * 8.5, Math.sin(a) * 8.5, 5.6)(ctx)
+    }
+    disc(0, 0, 6)(ctx)
+  } else if (kind % 3 === 1) {
+    poly([[-11, -15], [-4, -7], [0, -17], [4, -7], [11, -15], [9, 7], [-9, 7]], 4)(ctx)
+  } else {
+    for (const [px, py] of [[-6.5, -5], [6.5, -5], [-6.5, 6], [6.5, 6]]) disc(px, py, 8.4)(ctx)
+  }
+}
+
+export function flower(ctx, th, x, base, kind, tone, height = 40, sway = 0, droop = 0) {
+  const stem = th.ink(TONE.stem)
+  const pose = flowerPose(x, base, kind, height, sway, droop)
+  stroke(ctx, stem, 4, c => {
+    c.moveTo(x, base + 1)
+    c.bezierCurveTo(x, base - height * 0.5, x + sway * 0.5, base - height * (0.9 + droop * 0.16), pose.x, pose.y)
+  })
+  ctx.save()
+  ctx.translate(x + 1, base - height * 0.36)
+  ctx.rotate(-pose.dir * (0.6 - droop * 0.9))
+  ctx.fillStyle = css(stem)
+  ctx.beginPath()
+  ctx.ellipse(-pose.dir * 9, 0, 10, 4.6, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+
+  ctx.save()
+  ctx.translate(pose.x, pose.y)
+  ctx.rotate(pose.rot)
+  ctx.fillStyle = css(th.ink(tone))
+  ctx.beginPath()
+  flowerHead(ctx, kind)
+  ctx.fill()
+  if (kind % 3 === 0) fill(ctx, disc(0, 0, 5.4), th.ink(tone === PAL.mustard ? PAL.coral : PAL.mustard))
+  if (kind % 3 === 2) fill(ctx, disc(0, 0.5, 4.4), th.ink(PAL.ink))
+  ctx.restore()
+  return pose
+}
+
+export function mushroom(ctx, th, x, base, size, cap = PAL.coral) {
+  fill(ctx, box(x - size * 0.22, base - size * 0.7, size * 0.44, size * 0.74, size * 0.16), th.ink(PAL.cream))
+  ctx.fillStyle = css(th.ink(cap))
+  ctx.beginPath()
+  ctx.ellipse(x, base - size * 0.62, size * 0.62, size * 0.5, 0, Math.PI, Math.PI * 2)
+  ctx.closePath()
+  ctx.fill()
+  fill(ctx, disc(x - size * 0.24, base - size * 0.86, size * 0.09), th.ink(PAL.cream))
+  fill(ctx, disc(x + size * 0.18, base - size * 0.78, size * 0.07), th.ink(PAL.cream))
+}
+
+export function fern(ctx, x, base, size, lean) {
+  const tone = PAL.ink
+  for (const dir of [-1, 0, 1]) {
+    const a = lean + dir * 0.52
+    const len = size * (dir === 0 ? 1 : 0.78)
+    const tx = x + Math.sin(a) * len
+    const ty = base - Math.cos(a) * len
+    stroke(ctx, tone, 3, c => {
+      c.moveTo(x, base)
+      c.quadraticCurveTo(x + Math.sin(a) * len * 0.3, base - len * 0.7, tx, ty)
+    })
+    ctx.fillStyle = css(tone)
+    ctx.beginPath()
+    for (let i = 1; i <= 6; i++) {
+      const t = i / 7
+      const px = x + (tx - x) * t + Math.sin(a) * len * 0.12 * Math.sin(t * Math.PI)
+      const py = base + (ty - base) * t - len * 0.16 * Math.sin(t * Math.PI)
+      const leaf = size * 0.2 * (1 - t * 0.7)
+      for (const side of [-1, 1]) {
+        ctx.moveTo(px, py)
+        ctx.ellipse(px + Math.cos(a) * side * leaf * 0.9, py + Math.sin(a) * side * leaf * 0.9 - leaf * 0.2, leaf, leaf * 0.34, a + side * 0.5, 0, Math.PI * 2)
+      }
+    }
+    ctx.fill()
+  }
+}
+
+export function blades(ctx, x, base, size, count) {
+  ctx.fillStyle = css(PAL.ink)
+  ctx.beginPath()
+  for (let i = 0; i < count; i++) {
+    const bx = x + i * size * 0.22
+    const lean = Math.sin(i * 2.1) * size * 0.3
+    const h = size * (0.6 + 0.4 * Math.abs(Math.sin(i * 1.3)))
+    ctx.moveTo(bx - 3, base)
+    ctx.quadraticCurveTo(bx - 2 + lean * 0.3, base - h * 0.6, bx + lean, base - h)
+    ctx.quadraticCurveTo(bx + 3 + lean * 0.4, base - h * 0.5, bx + 4, base)
+    ctx.closePath()
+  }
+  ctx.fill()
+}
+
+export function leafBranch(ctx, x, y, len, angle) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(angle)
+  stroke(ctx, PAL.ink, 5, c => {
+    c.moveTo(0, 0)
+    c.quadraticCurveTo(len * 0.5, len * 0.12, len, 0)
+  })
+  ctx.fillStyle = css(PAL.ink)
+  ctx.beginPath()
+  for (let i = 1; i <= 6; i++) {
+    const px = (len * i) / 6.4
+    const py = len * 0.12 * Math.sin((i / 6.4) * Math.PI) * 0.9
+    const size = 26 - i * 1.6
+    for (const side of [-1, 1]) {
+      ctx.moveTo(px, py)
+      ctx.ellipse(px + 8, py + side * size * 0.62, size, size * 0.4, side * 1.05, 0, Math.PI * 2)
+    }
+  }
+  ctx.fill()
+  ctx.restore()
+}
+
+export function plank(ctx, th, x, y, w, h) {
+  solid(ctx, th, box(x, y, w, h, 4), TONE.wood, SUN)
+  ctx.fillStyle = css(th.ink(TONE.woodDark))
+  const long = w >= h
+  for (let i = 1; i < 3; i++) {
+    if (long) ctx.fillRect(x + (w * i) / 3 - 1, y + 3, 2, h - 6)
+    else ctx.fillRect(x + 3, y + (h * i) / 3 - 1, w - 6, 2)
+  }
+  fill(ctx, disc(x + 6, y + 6, 1.8), th.ink(PAL.cream))
+  fill(ctx, disc(x + w - 6, y + h - 6, 1.8), th.ink(PAL.cream))
+}
+
+export function cloudPlatform(ctx, th, x, y, w, h) {
+  const tone = th.ink([216, 206, 246])
+  const under = th.ink([170, 158, 226])
+  ctx.fillStyle = css(under)
+  ctx.beginPath()
+  box(x, y + h * 0.3, w, h * 0.7, h * 0.35)(ctx)
+  ctx.fill()
+  ctx.fillStyle = css(tone)
+  ctx.beginPath()
+  box(x, y + 2, w, h * 0.66, h * 0.33)(ctx)
+  disc(x + w * 0.3, y + h * 0.3, h * 0.42)(ctx)
+  disc(x + w * 0.56, y + h * 0.2, h * 0.5)(ctx)
+  disc(x + w * 0.78, y + h * 0.36, h * 0.36)(ctx)
+  ctx.fill()
+}
+
+export function bucket(ctx, th, x, y, time = 0) {
+  const cx = x + 16
+  const base = y + 32
+  stroke(ctx, th.ink(PAL.cream), 2.5, c => c.ellipse(cx, base - 22, 13, 13, 0, Math.PI, Math.PI * 2))
+  fill(ctx, poly([[cx - 14, base - 22], [cx + 14, base - 22], [cx + 11, base], [cx - 11, base]], 3), th.ink(PAL.mustard))
+  const bob = Math.sin(time * 2.2) * 1.2
+  ctx.fillStyle = css(th.ink(PAL.coral))
+  ctx.beginPath()
+  ctx.ellipse(cx, base - 23, 13, 8 - bob, 0, Math.PI, Math.PI * 2)
+  ctx.fill()
+  fill(ctx, disc(cx - 5, base - 27 + bob, 3.4), th.ink(PAL.pink))
+  fill(ctx, disc(cx + 5, base - 26 + bob, 3), th.ink(PAL.blue))
+  fill(ctx, box(cx + 5, base - 23, 6, 13, 3), th.ink(PAL.coral))
+  fill(ctx, box(cx - 16, base - 25, 32, 5, 2.5), th.ink(PAL.cream))
+}
+
+const OWL = { body: [50, 62, 98], lit: [72, 86, 124], wing: [34, 44, 76], belly: [206, 228, 220] }
+const OWL_BODY = (ctx, ox = 0, oy = 0) => {
+  ctx.moveTo(26 + ox, 10 + oy)
+  ctx.ellipse(ox, 10 + oy, 26, 26, 0, 0, Math.PI * 2)
+  ctx.closePath()
+}
+const OWL_HEAD = (ctx, ox = 0, oy = 0) => {
+  ctx.moveTo(28 + ox, -14 + oy)
+  ctx.ellipse(ox, -14 + oy, 28, 22, 0, 0, Math.PI * 2)
+  ctx.closePath()
+}
+
+function owlFace(ctx, mood, look) {
+  ctx.fillStyle = css(PAL.cream)
+  ctx.beginPath()
+  disc(-10.5, -13, 12.5)(ctx)
+  disc(10.5, -13, 12.5)(ctx)
+  ctx.fill()
+  const wide = mood === 'scared'
+  ctx.fillStyle = css(PAL.ink)
+  ctx.beginPath()
+  for (const side of [-1, 1]) {
+    ctx.moveTo(side * 10.5 + look, -12.5)
+    ctx.ellipse(side * 10.5 + look, -12.5, wide ? 3.2 : 4.4, wide ? 3.6 : 5.8, 0, 0, Math.PI * 2)
+  }
+  ctx.fill()
+  ctx.save()
+  ctx.beginPath()
+  disc(-10.5, -13, 13)(ctx)
+  disc(10.5, -13, 13)(ctx)
+  ctx.clip()
+  ctx.fillStyle = css(OWL.body)
+  if (mood === 'smug') ctx.fillRect(-26, -28, 52, 12.5)
+  if (mood === 'angry') {
+    ctx.beginPath()
+    ctx.moveTo(-26, -28)
+    ctx.lineTo(26, -28)
+    ctx.lineTo(26, -20)
+    ctx.lineTo(0, -10)
+    ctx.lineTo(-26, -20)
+    ctx.closePath()
+    ctx.fill()
+  }
+  ctx.restore()
+  if (wide) fill(ctx, box(-4, -5, 8, 9, 4), PAL.mustard)
+  else fill(ctx, poly([[-5.5, -6], [5.5, -6], [0, 4]], 2.5), PAL.mustard)
+}
+
+export function owl(ctx, x, y, time, o = {}) {
+  const mood = o.mood ?? 'smug'
+  const facing = o.facing ?? -1
+  const speed = Math.hypot(o.vx ?? 0, o.vy ?? 0)
+  const swoop = Math.min(1, speed / 220)
+  const perched = !!o.perched
+  const beat = Math.sin(time * 9)
+  const lean = o.vacuum ? 0.34 : swoop * 0.5 * Math.sign((o.vx ?? 0) * facing || 1)
+  const stretch = perched ? 1 + 0.02 * Math.sin(time * 2.2) : 1 + swoop * 0.12 - (1 - swoop) * 0.05 * beat
+  const bob = perched ? 0 : (1 - swoop) * 3.5 * Math.sin(time * 9 - 1)
+  const headTilt = (mood === 'smug' ? 0.12 : mood === 'angry' ? -0.06 : 0) + 0.05 * Math.sin(time * 1.7) + (o.vacuum ? -0.2 : 0)
+
+  ctx.save()
+  ctx.translate(x, y + bob)
+  ctx.scale(facing, 1)
+  ctx.rotate(lean)
+
+  const hang = perched ? 0 : 1
+  const canX = o.vacuum ? -6 : 0
+  const canY = 38 + hang * 6
+  fill(ctx, box(canX - 19, canY, 38, 24, 11), PAL.coral)
+  fill(ctx, disc(canX - 10, canY + 25, 5), PAL.ink)
+  fill(ctx, disc(canX + 10, canY + 25, 5), PAL.ink)
+  const nozzleX = o.vacuum ? 56 : 44
+  const nozzleY = o.vacuum ? 22 + Math.sin(time * 31) * 0.8 : 36
+  stroke(ctx, PAL.ink, 5, c => {
+    c.moveTo(canX + 16, canY + 10)
+    c.bezierCurveTo(canX + 44, canY + 16, nozzleX - 26, nozzleY + 20, nozzleX - 6, nozzleY)
+  })
+  fill(ctx, poly([[nozzleX - 9, nozzleY - 7], [nozzleX + 14, nozzleY - 3], [nozzleX + 8, nozzleY + 15], [nozzleX - 12, nozzleY + 5]], 4), PAL.cream)
+  if (o.vacuum) {
+    for (let i = 0; i < 3; i++) {
+      const k = (time * 2.2 + i / 3) % 1
+      const d = 46 * (1 - k)
+      stroke(ctx, PAL.cream, 3, c => c.arc(nozzleX + 8 + d * 0.86, nozzleY + 10 + d * 0.5, 5 + d * 0.3, 2.2, 4.1))
+    }
+  }
+
+  ctx.save()
+  ctx.scale(1 / stretch, stretch)
+  const spread = perched ? 0.18 : o.vacuum ? 0.5 + 0.1 * beat : 1.15 + swoop * 0.5 + (1 - swoop) * 0.55 * beat
+  for (const side of [-1, 1]) {
+    ctx.save()
+    ctx.translate(side * 20, 0)
+    ctx.rotate(-side * spread)
+    ctx.fillStyle = css(OWL.wing)
+    ctx.beginPath()
+    ctx.ellipse(side * 4, 20, 12, 27, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+  }
+  fill(ctx, box(-13, 32, 10, 7, 3.5), PAL.mustard)
+  fill(ctx, box(3, 32, 10, 7, 3.5), PAL.mustard)
+  fill(ctx, OWL_BODY, OWL.body)
+  face(ctx, OWL_BODY, 4, 2.5, OWL.lit)
+  ctx.fillStyle = css(OWL.belly)
+  ctx.beginPath()
+  ctx.ellipse(0, 17, 16, 15, 0, 0, Math.PI * 2)
+  ctx.fill()
+
+  ctx.rotate(headTilt)
+  fill(ctx, poly([[-27, -18], [-23, -44], [-6, -30]], 5), OWL.body)
+  fill(ctx, poly([[27, -18], [23, -44], [6, -30]], 5), OWL.body)
+  fill(ctx, OWL_HEAD, OWL.body)
+  face(ctx, OWL_HEAD, 3, 2.5, OWL.lit)
+  owlFace(ctx, mood, mood === 'scared' ? 0 : 2)
+  ctx.restore()
+  ctx.restore()
+}
+
+export function animal(ctx, kind, x, base, time) {
+  const hop = Math.abs(Math.sin(time * 5 + x)) * 10
+  const lean = Math.sin(time * 5 + x) * 0.14
+  ctx.save()
+  ctx.translate(x, base - hop)
+  ctx.rotate(lean)
+  if (kind === 'rabbit') {
+    fill(ctx, box(-9, -44, 7, 24, 3.5), PAL.cream)
+    fill(ctx, box(2, -46, 7, 26, 3.5), PAL.cream)
+    fill(ctx, box(-13, -24, 26, 25, 12), PAL.cream)
+    fill(ctx, disc(13, -5, 5), PAL.pink)
+    fill(ctx, disc(-4.5, -15, 1.8), PAL.ink)
+    fill(ctx, disc(4.5, -15, 1.8), PAL.ink)
+    fill(ctx, disc(0, -10.5, 1.6), PAL.coral)
+  } else if (kind === 'fox') {
+    fill(ctx, poly([[-13, -22], [-9, -38], [-2, -24]], 2), PAL.coral)
+    fill(ctx, poly([[13, -22], [9, -38], [2, -24]], 2), PAL.coral)
+    fill(ctx, box(-14, -26, 28, 27, 11), PAL.coral)
+    fill(ctx, poly([[-9, -11], [9, -11], [0, -1]], 3), PAL.cream)
+    fill(ctx, poly(turn([[12, -12], [28, -12], [28, -2], [12, -2]], 12, -7, -0.7), 5), PAL.coral)
+    fill(ctx, disc(-5, -16, 1.8), PAL.ink)
+    fill(ctx, disc(5, -16, 1.8), PAL.ink)
+    fill(ctx, disc(0, -5, 1.8), PAL.ink)
+  } else {
+    fill(ctx, box(-12, -20, 24, 21, 10), PAL.blue)
+    fill(ctx, poly([[-12, -12], [-24, -18], [-14, -4]], 3), mix(PAL.blue, PAL.ink, 0.25))
+    fill(ctx, poly([[12, -12], [24, -18], [14, -4]], 3), mix(PAL.blue, PAL.ink, 0.25))
+    fill(ctx, poly([[-3, -10], [3, -10], [0, -5]], 1), PAL.mustard)
+    fill(ctx, disc(-4.5, -13.5, 1.8), PAL.ink)
+    fill(ctx, disc(4.5, -13.5, 1.8), PAL.ink)
+  }
+  ctx.restore()
+}
