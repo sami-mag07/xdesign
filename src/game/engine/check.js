@@ -1,4 +1,5 @@
 import { createEngine, TUNING } from './index.js'
+import { characters } from '../characters.js'
 import { testLevel } from './testLevel.js'
 
 const FLOOR = 416
@@ -12,17 +13,16 @@ const metric = (name, value, unit = '') => metrics.push({ name, value, unit })
 const check = (name, ok, detail = '') => results.push({ name, ok: Boolean(ok), detail })
 const fmt = (v, digits = 1) => (typeof v === 'number' ? v.toFixed(digits) : String(v))
 
-function makeLevel({ solids = [], bodies = [], pots = [], lost = [], spawnX = 300, spawnY = FLOOR - PLAYER_H, floor = true, height = 486 }) {
+function makeLevel({ solids = [], bodies = [], flowers = [], lost = [], beats, spawnX = 300, spawnY = FLOOR - PLAYER_H, floor = true, height = 486 }) {
   return {
     width: WIDTH,
     height,
     spawn: { x: spawnX, y: spawnY },
     solids: [...(floor ? [{ x: 0, y: FLOOR, w: WIDTH, h: 96 }] : []), ...solids],
     bodies,
-    pots,
+    flowers,
     lost,
-    zones: [],
-    intro: { duration: 0.01, drainAt: 0, drainDuration: 0.005 },
+    beats,
   }
 }
 
@@ -33,7 +33,7 @@ function mirrorLevel(level) {
     spawn: { x: level.width - level.spawn.x - PLAYER_W, y: level.spawn.y },
     solids: level.solids.map(flip),
     bodies: level.bodies.map(flip),
-    pots: level.pots.map((p) => ({ ...p, x: level.width - p.x - (p.w ?? TUNING.potSize) })),
+    flowers: (level.flowers ?? []).map((f) => ({ ...f, x: level.width - f.x - TUNING.flowerSize })),
     lost: (level.lost ?? []).map(flip),
   }
 }
@@ -41,7 +41,17 @@ function mirrorLevel(level) {
 function toInput(keys, flipped) {
   const left = keys.includes('L')
   const right = keys.includes('R')
-  return { left: flipped ? right : left, right: flipped ? left : right, jump: keys.includes('J'), grab: keys.includes('G') }
+  return {
+    left: flipped ? right : left,
+    right: flipped ? left : right,
+    up: keys.includes('U'),
+    down: keys.includes('D'),
+    jump: keys.includes('J'),
+    grab: keys.includes('G'),
+    creative: keys.includes('V'),
+    action: keys.includes('A'),
+    pointer: null,
+  }
 }
 
 function view(state, level, flipped) {
@@ -49,7 +59,7 @@ function view(state, level, flipped) {
   const p = state.player
   return {
     t: state.time,
-    phase: state.phase,
+    beat: state.beat,
     p: { x: fx(p), y: p.y, feet: p.y + p.h, onGround: p.onGround, vx: flipped ? -p.vx : p.vx, vy: p.vy, pushing: p.pushing, grabbing: p.grabbing, squash: p.squash },
     b: state.bodies.map((b) => ({ id: b.id, x: fx(b), y: b.y, w: b.w, h: b.h })),
     cam: state.camera,
@@ -62,7 +72,7 @@ const overlapDepth = (a, b) => Math.min(a.x + a.w - b.x, b.x + b.w - a.x, a.y + 
 
 function penetration(state, level) {
   let worst = 0
-  const things = [state.player, ...state.bodies]
+  const things = [state.player, ...state.bodies.filter((b) => b.kind === 'crate')]
   for (let i = 0; i < things.length; i++) {
     for (const s of level.solids) worst = Math.max(worst, overlapDepth(things[i], s))
     for (let j = i + 1; j < things.length; j++) worst = Math.max(worst, overlapDepth(things[i], things[j]))
@@ -101,7 +111,7 @@ function runBot(name, level, steps, { flipped = false, dt = 1 / 60, watch } = {}
   while (index < steps.length) {
     const step = steps[index]
     const s = view(engine.state, used, flipped)
-    if (s.phase !== 'intro' && step.until(s, phaseTime)) {
+    if (step.until(s, phaseTime)) {
       index++
       phaseTime = 0
       continue
@@ -111,10 +121,10 @@ function runBot(name, level, steps, { flipped = false, dt = 1 / 60, watch } = {}
       break
     }
     const delta = typeof dt === 'function' ? dt(frame) : dt
-    engine.update(delta, toInput(s.phase === 'intro' ? '' : step.keys(s, phaseTime), flipped))
+    engine.update(delta, toInput(step.keys(s, phaseTime), flipped))
     frame++
     elapsed += delta
-    if (s.phase !== 'intro') phaseTime += delta
+    phaseTime += delta
     worst = Math.max(worst, penetration(engine.state, used))
     watch?.(view(engine.state, used, flipped))
   }
@@ -727,51 +737,455 @@ function cameraChecks() {
     check('camera clamps at both level ends', leftMost >= 0 && rightMost <= WIDTH - 640 && rightMost > WIDTH - 641, `${fmt(leftMost)} to ${fmt(rightMost)}`)
   }
 
+}
+
+
+function driver(level, options = {}) {
+  const engine = createEngine({ level, ...options })
+  const log = []
+  const tick = (keys = '', pointer = null, frames = 1) => {
+    for (let i = 0; i < frames; i++) {
+      engine.update(1 / 60, { ...toInput(keys, false), pointer })
+      for (const e of engine.state.events) log.push({ ...e, time: engine.state.time })
+    }
+  }
+  const screen = (x, y) => ({ x: (x - engine.state.camera.x) * engine.state.camera.zoom, y: (y - engine.state.camera.y) * engine.state.camera.zoom })
+  const click = (x, y) => {
+    tick('', { ...screen(x, y), down: false }, 2)
+    tick('', { ...screen(x, y), down: true }, 2)
+    tick('', { ...screen(x, y), down: false }, 2)
+  }
+  const scribble = (x, y, width, lines) => {
+    tick('', { ...screen(x, y), down: false }, 2)
+    for (let line = 0; line < lines; line++) {
+      for (let i = 0; i <= 12; i++) {
+        const k = line % 2 === 0 ? i / 12 : 1 - i / 12
+        tick('', { ...screen(x + width * k, y + line * 12), down: true })
+      }
+    }
+    tick('', { ...screen(x, y + lines * 12), down: false }, 2)
+  }
+  const until = (cond, keys = '', limit = 20) => {
+    let n = 0
+    while (!cond(engine.state) && n < limit * 60) {
+      tick(typeof keys === 'function' ? keys(engine.state, n / 60) : keys)
+      n++
+    }
+    return cond(engine.state)
+  }
+  const tap = (keys) => {
+    tick(keys, null, 2)
+    tick('', null, 2)
+  }
+  const count = (type) => log.filter((e) => e.type === type).length
+  const body = (id) => engine.state.bodies.find((b) => b.id === id)
+  return { engine, state: engine.state, tick, click, scribble, screen, until, tap, count, body, log }
+}
+
+const clear = (a, b) => overlapDepth(a, b) <= 0.01
+
+function creativeChecks() {
+  const build = () =>
+    makeLevel({
+      flowers: [{ id: 'f1', x: 340, y: FLOOR - 32 }, { id: 'f2', x: 420, y: FLOOR - 32 }],
+      bodies: [
+        { id: 'cloud', kind: 'cloud', x: 500, y: 200, w: 64, h: 24, movable: true },
+        { id: 'plank', kind: 'plank', x: 620, y: FLOOR - 96, w: 32, h: 96, movable: true },
+        { id: 'crate', kind: 'crate', x: 720, y: FLOOR - 32, w: 32, h: 32 },
+      ],
+    })
+
   {
-    const level = {
-      ...makeLevel({}),
-      intro: {
-        duration: 4,
-        drainAt: 1,
-        drainDuration: 2,
-        villainPath: [{ t: 0, x: 900, y: 0 }, { t: 4, x: 1200, y: 100 }],
-        cameraPath: [{ t: 0, x: 1000, y: 0 }, { t: 3, x: 400, y: 0 }],
-      },
-    }
-    const engine = createEngine({ level })
-    const startX = engine.state.camera.x
-    let moved = false
-    let biggest = 0
-    let last = engine.state.camera.x
-    let drainEvents = 0
-    let colorMid = null
-    for (let i = 0; i < 60 * 7; i++) {
-      engine.update(1 / 60, { left: false, right: true, jump: false, grab: false })
-      const s = engine.state
-      if (s.phase === 'intro' && s.player.x !== 300) moved = true
-      drainEvents += s.events.filter((e) => e.type === 'drain').length
-      if (i === 120) colorMid = s.color
-      biggest = Math.max(biggest, Math.abs(s.camera.x - last))
-      last = s.camera.x
-    }
-    check('intro: camera starts on cameraPath', near(startX, 1000, 0.01), fmt(startX))
-    check('intro: figure cannot be moved', !moved)
-    check('intro: one drain event, colour falls to 0', drainEvents === 1 && near(colorMid, 0.5, 0.02) && engine.state.color === 0)
-    check('intro: camera returns to the figure without a cut', biggest < 8 && engine.state.phase === 'play', `largest step ${fmt(biggest)} px`)
+    const d = driver(build())
+    d.tick('', null, 30)
+    d.tap('V')
+    const opened = d.state.mode === 'creative' && d.state.cursor.visible && Math.abs(d.state.cursor.x - 312) < 2
+    const x0 = d.state.player.x
+    const c0 = d.state.cursor.x
+    d.tick('R', null, 60)
+    check('creative: V opens it and puts the cursor on the figure', opened && d.count('mode') === 1)
+    check('creative: the figure stands still, arrows move the cursor', d.state.player.x === x0 && near(d.state.cursor.x - c0, TUNING.cursorSpeed, 6), `cursor moved ${fmt(d.state.cursor.x - c0)} px`)
+    d.tick('L', null, 240)
+    check('creative: the cursor stays on screen', d.state.cursor.x >= d.state.camera.x - 0.01)
+    d.tap('V')
+    check('creative: V closes it again', d.state.mode === 'play' && !d.state.cursor.visible && d.log.filter((e) => e.type === 'mode').map((e) => e.id).join() === 'creative,play')
+    d.tick('R', null, 30)
+    check('creative: the figure moves again afterwards', d.state.player.x > x0 + 20)
+  }
+
+  {
+    const d = driver(build())
+    d.tick('', null, 30)
+    d.tap('V')
+    d.until((s) => s.cursor.x >= 352, 'R', 3)
+    d.tap('A')
+    const first = d.state.flowers[0].painted && near(d.state.energy, 0.5, 0.001)
+    d.tap('A')
+    d.click(436, FLOOR - 16)
+    const paints = d.log.filter((e) => e.type === 'paint')
+    check('creative: Space paints a flower, energy rises', first && paints[0]?.id === 'f1')
+    check('creative: a click paints too, energy is full after the last flower', d.state.energy === 1 && paints.length === 2 && paints[1].id === 'f2', `${paints.length} paint events`)
+  }
+
+  {
+    const d = driver(build())
+    d.tick('', null, 30)
+    d.tap('V')
+    d.click(532, 212)
+    const holding = d.state.cursor.holding === 'cloud' && d.body('cloud').held
+    d.tick('', { ...d.screen(400, 352), down: false }, 4)
+    d.click(400, 352)
+    const dropped = d.state.cursor.holding === null && !d.body('cloud').held
+    const at = { ...d.body('cloud') }
+    d.tick('', null, 120)
+    const floats = d.body('cloud').y === at.y && d.body('cloud').x === at.x
+    check('creative: a click grabs a cloud and a second click drops it', holding && dropped && d.count('grab') === 1 && d.count('drop') === 1)
+    check('creative: a dropped cloud stays in the air', floats, `cloud at ${fmt(at.x)},${fmt(at.y)}`)
+    d.tap('V')
+    const through = d.until((s) => s.player.onGround && near(s.player.y + PLAYER_H, at.y, 0.6), (s, t) => (s.player.x + PLAYER_W / 2 < at.x + 28 ? 'R' : t % 1 < 0.5 ? 'J' : ''), 6)
+    check('creative: the figure jumps up through a cloud and stands on it', through, `figure at ${fmt(d.state.player.x)},${fmt(d.state.player.y)}`)
+    d.tick('', null, 60)
+    check('creative: the cloud carries the figure without sinking', near(d.state.player.y + PLAYER_H, at.y, 0.01) && d.body('cloud').y === at.y)
+  }
+
+  {
+    const d = driver(build())
+    d.tick('', null, 30)
+    d.tap('V')
+    d.click(636, FLOOR - 50)
+    d.tick('', { ...d.screen(500, 300), down: false }, 4)
+    d.click(500, 300)
+    d.tick('', null, 90)
+    const fell = near(d.body('plank').y, FLOOR - 96, 0.01) && d.count('drop') === 1
+    check('creative: a dropped plank falls to the ground', fell, `plank at ${fmt(d.body('plank').x)},${fmt(d.body('plank').y)}`)
+
+    d.click(d.body('plank').x + 16, d.body('plank').y + 40)
+    d.tick('', { ...d.screen(520, FLOOR + 30), down: false }, 4)
+    d.click(520, FLOOR + 30)
+    d.tick('', null, 90)
+    const plank = d.body('plank')
+    check('creative: a plank cannot be dropped into the ground', !plank.held && d.engine.state.cursor.holding === null && plank.y + plank.h <= FLOOR + 0.01, `plank bottom ${fmt(plank.y + plank.h)}`)
+
+    d.click(plank.x + 16, plank.y + 40)
+    d.tick('', { ...d.screen(312, FLOOR - 40), down: false }, 4)
+    const blocked = d.state.cursor.blocked
+    d.click(312, FLOOR - 40)
+    d.tick('', null, 90)
+    check('creative: a plank cannot be dropped into the figure', blocked && clear(d.body('plank'), d.state.player) && !d.body('plank').held)
+
+    d.click(736, FLOOR - 16)
+    check('creative: a body without movable cannot be grabbed', d.state.cursor.holding === null)
+
+    d.click(d.body('plank').x + 16, d.body('plank').y + 40)
+    d.tick('', { ...d.screen(560, 250), down: false }, 4)
+    d.tap('V')
+    d.tick('', null, 90)
+    check('creative: leaving while holding drops the body', d.state.mode === 'play' && !d.body('plank').held && near(d.body('plank').y, FLOOR - 96, 0.01))
+  }
+
+  {
+    const d = driver(build())
+    d.tick('', null, 30)
+    d.tap('V')
+    d.tick('', { ...d.screen(636, FLOOR - 50), down: false }, 3)
+    d.tick('', { ...d.screen(636, FLOOR - 50), down: true }, 3)
+    for (let i = 0; i <= 10; i++) d.tick('', { ...d.screen(636 - i * 12, FLOOR - 50 - i * 8), down: true })
+    d.tick('', { ...d.screen(516, FLOOR - 130), down: false }, 3)
+    check('creative: press, drag and release also moves a body', d.count('grab') === 1 && d.count('drop') === 1 && d.body('plank').x < 540)
+  }
+
+  {
+    const d = driver(makeLevel({ beats: [{ id: 'meadow', at: 0, until: 100, script: [] }] }))
+    d.tick('', null, 30)
+    d.tap('V')
+    check('creative: V does nothing before the script allows it', d.state.mode === 'play' && d.count('mode') === 0)
   }
 }
 
-function playthrough() {
-  const FLOOR = 384
-  const steps = [
-    { name: 'push the first crate to the step', keys: () => 'R', until: (s) => near(s.b[0].x, 416, 0.05), timeout: 10 },
-    { name: 'over the crate and the step', keys: pulse('R', 'RJ'), until: (s) => s.p.x > 560 && standsAt(s, FLOOR), timeout: 8 },
-    { name: 'jump the gap', keys: (s) => (s.p.x > 655 && s.p.x < 760 ? 'RJ' : 'R'), until: (s) => s.p.x > 820 && standsAt(s, FLOOR), timeout: 8 },
-    { name: 'push the second crate to the ledge', keys: () => 'R', until: (s) => near(s.b[1].x, 1056, 0.05), timeout: 10 },
-    { name: 'climb to the pot', keys: pulse('R', 'RJ'), until: (s) => s.phase === 'end', timeout: 10 },
-    { name: 'end phase runs out', keys: () => 'R', until: (s) => s.raw.finished, timeout: 11 },
+function craneChecks() {
+  const build = () =>
+    makeLevel({
+      bodies: [
+        { id: 'p1', kind: 'plank', x: 640, y: FLOOR - 96, w: 32, h: 96, movable: true },
+        { id: 'p2', kind: 'plank', x: 672, y: FLOOR - 96, w: 32, h: 96, movable: true },
+      ],
+      beats: [
+        {
+          id: 'planks',
+          at: 0,
+          until: 30,
+          done: { clear: { x: 600, y: FLOOR - 128, w: 140, h: 128 }, after: 0.2 },
+          script: [
+            { t: 0, creative: true, owl: { path: [{ t: 0, x: 700, y: 100 }], mood: 'angry' } },
+            { t: 0.3, throw: { ids: ['p1', 'p2'] } },
+            { t: 1.6, drawing: { x: 420, y: 80, w: 320, h: 200 } },
+          ],
+        },
+        { id: 'clouds', at: 30, until: Infinity, script: [] },
+      ],
+    })
+  const blockedByPlanks = (d) => {
+    d.until((s) => s.player.x + PLAYER_W >= 639.5, pulse('R', 'RJ'), 6)
+    d.tick('R', null, 120)
+    return d.state.player.x + PLAYER_W <= 640.5
+  }
+
+  {
+    const d = driver(build())
+    const absent = d.state.bodies.length === 0
+    d.tick('', null, 100)
+    const throws = d.log.filter((e) => e.type === 'throw')
+    const landed = near(d.body('p1')?.y, FLOOR - 96, 0.01) && near(d.body('p2')?.x, 672, 0.01)
+    check('planks: absent until the owl throws them, then they land in place', absent && throws.length === 2 && throws[1].time - throws[0].time > 0.25 && landed)
+    check('planks: they block the way, also for jumps', blockedByPlanks(d) && d.state.beat === 'planks', `figure at ${fmt(d.state.player.x)}`)
+  }
+
+  {
+    const d = driver(build())
+    d.tick('', null, 110)
+    d.tap('V')
+    d.scribble(460, 120, 60, 3)
+    d.tick('', null, 30)
+    check('crane: a short scribble is not enough', d.count('crane') === 0 && d.state.drawing.active && d.state.drawing.strokes.length === 1)
+    d.scribble(460, 180, 120, 4)
+    const called = d.count('crane') === 1 && d.state.bodies.some((b) => b.kind === 'crane') && !d.state.drawing.active
+    const startY = d.body('p1').y
+    d.tick('', null, 100)
+    const rising = d.body('p1') && d.body('p1').y < startY - 10
+    d.tick('', null, 140)
+    const gone = !d.body('p1') && !d.body('p2') && !d.state.bodies.some((b) => b.kind === 'crane')
+    check('crane: enough strokes in the drawing area call the crane', called, `${d.count('crane')} crane events`)
+    check('crane: it lifts the planks out within about 3 s and leaves', rising && gone)
+    check('crane: the beat goes on once the way is clear', d.state.beat === 'clouds')
+    d.tap('V')
+    d.tick('R', null, 240)
+    check('crane: the figure can walk through afterwards', d.state.player.x > 720)
+  }
+
+  {
+    const d = driver(build())
+    d.tick('', null, 110)
+    d.tap('V')
+    d.until((s) => s.cursor.y <= 200, 'U', 3)
+    d.until((s) => s.cursor.x >= 440, 'R', 3)
+    d.tick('AR', null, 60)
+    d.tick('AD', null, 20)
+    d.tick('AL', null, 30)
+    d.tick('', null, 4)
+    check('crane: drawing works with keys alone, Space held and arrows', d.count('crane') === 1, `stroke points ${d.state.drawing.strokes[0]?.length ?? 0}`)
+  }
+
+  {
+    const d = driver(build())
+    d.tick('', null, 110)
+    d.tap('V')
+    d.scribble(100, 400, 200, 5)
+    check('crane: strokes outside the drawing area do not count', d.count('crane') === 0 && d.state.drawing.strokes.length === 0)
+  }
+
+  {
+    let asked = 0
+    const d = driver(build(), { recognize: () => (asked++, Promise.resolve('crane')) })
+    d.tick('', null, 110)
+    d.tap('V')
+    d.scribble(460, 120, 120, 4)
+    const before = d.count('crane')
+    return Promise.resolve().then(() => {
+      d.tick('', null, 4)
+      check('crane: the answer may come later from a model', asked === 1 && before === 0 && d.count('crane') === 1)
+      const no = driver(build(), { recognize: () => 'house' })
+      no.tick('', null, 110)
+      no.tap('V')
+      no.scribble(460, 120, 120, 4)
+      no.tick('', null, 30)
+      check('crane: another answer than crane does nothing', no.count('crane') === 0 && no.state.drawing.active)
+
+      const drag = driver(build())
+      drag.tick('', null, 110)
+      drag.tap('V')
+      for (const [id, to] of [['p1', 420], ['p2', 470]]) {
+        const b = drag.body(id)
+        drag.click(b.x + 16, b.y + 40)
+        drag.tick('', { ...drag.screen(to, FLOOR - 140), down: false }, 4)
+        drag.click(to, FLOOR - 140)
+      }
+      drag.tick('', null, 90)
+      check('planks: dragging both aside also clears the way', drag.state.beat === 'clouds' && drag.count('crane') === 0, `beat ${drag.state.beat}`)
+    })
+  }
+}
+
+function characterChecks() {
+  const byId = Object.fromEntries(characters.map((c) => [c.id, c]))
+  const jumpOf = (character) => {
+    const engine = createEngine({ level: makeLevel({}), character })
+    let top = Infinity
+    let from = null
+    let to = null
+    let lifted = null
+    let gap = 0
+    let again = false
+    for (let i = 0; i < 60 * 6; i++) {
+      const time = i / 60
+      const before = engine.state.player
+      if (lifted !== null && !again && !before.onGround && before.vy > -40 && gap === 0) gap = 3
+      let keys = time < 0.5 ? '' : time < 2 ? 'R' : to === null ? 'RJ' : 'R'
+      if (gap > 0) {
+        keys = 'R'
+        gap--
+        if (gap === 0) again = true
+      }
+      engine.update(1 / 60, toInput(keys, false))
+      const p = engine.state.player
+      top = Math.min(top, p.y + p.h)
+      if (from === null && time >= 2 && p.vy < -300) {
+        from = p.x
+        lifted = time
+      }
+      if (from !== null && to === null && time > lifted + 0.2 && p.onGround) to = p.x
+    }
+    return { height: FLOOR - top, width: to - from, id: engine.state.player.character }
+  }
+  const pushOf = (character, kind, h) => {
+    const level = makeLevel({ bodies: [{ id: 'c', kind, x: 340, y: FLOOR - h, w: 32, h }] })
+    const engine = createEngine({ level, character })
+    let contact = null
+    for (let i = 0; i < 60 * 5; i++) {
+      engine.update(1 / 60, toInput(i > 30 ? 'R' : '', false))
+      if (contact === null && engine.state.bodies[0].x > 340.01) contact = { t: i / 60, x: engine.state.bodies[0].x }
+    }
+    return contact ? (engine.state.bodies[0].x - contact.x) / (5 - contact.t) : 0
+  }
+  const pip = jumpOf(byId.pawn)
+  const boing = jumpOf(byId.spring)
+  metric('Pip: jump height and width', `${fmt(pip.height)} / ${fmt(pip.width)}`, 'px')
+  metric('Boing with double jump: height and width', `${fmt(boing.height)} / ${fmt(boing.width)}`, 'px')
+  check('characters: state names the character', pip.id === 'pawn' && boing.id === 'spring')
+  check('characters: the double jump goes higher and further', boing.height > pip.height + 40 && boing.width > pip.width + 60)
+  const pipPush = pushOf(byId.pawn, 'crate', 32)
+  const brickPush = pushOf(byId.strong, 'crate', 32)
+  metric('push speed, Pip and Brick', `${fmt(pipPush)} / ${fmt(brickPush)}`, 'px/s')
+  check('characters: the strong one pushes faster', brickPush > pipPush * 1.4)
+  const pipPlank = pushOf(byId.pawn, 'plank', 96)
+  const brickPlank = pushOf(byId.strong, 'plank', 96)
+  metric('plank shoved by Pip and Brick', `${fmt(pipPlank)} / ${fmt(brickPlank)}`, 'px/s')
+  check('characters: only the strong one can shove a plank', pipPlank === 0 && brickPlank > 40)
+}
+
+function storyRun() {
+  const G = 32
+  const floor = 12 * G
+  const d = driver(testLevel)
+  const s = d.state
+  const walk = (st, t) => (st.player.x < 17 * G ? pulse('R', 'RJ')(null, t) : 'R')
+
+  const x0 = s.player.x
+  let zoomPeak = 1
+  let colorAtStart = s.color
+  d.until((st) => st.beat === 'sad', 'RJ', 6)
+  const meadow = { moved: s.player.x !== x0, color: s.color, drains: d.count('drain'), owlBubbles: d.log.filter((e) => e.type === 'bubble' && e.id === 'owl').length, time: s.time }
+  d.until((st) => {
+    zoomPeak = Math.max(zoomPeak, st.camera.zoom)
+    return st.beat === 'energy'
+  }, 'R', 6)
+  check('story: meadow is locked, the owl speaks and drains the colour', !meadow.moved && colorAtStart === 1 && meadow.color === 0 && meadow.drains === 1 && meadow.owlBubbles === 1 && near(meadow.time, 4, 0.05), `ended at ${fmt(meadow.time, 2)} s`)
+  check('story: sad zooms in and out, shows palette and sign, figure is sad', zoomPeak > 1.5 && s.palette.visible && s.sign.visible && s.sign.key === 'V' && s.player.mood === 'sad' && s.player.x === x0, `zoom peak ${fmt(zoomPeak, 2)}`)
+
+  d.tick('', null, 60)
+  const hint = s.bubble?.text
+  d.tap('V')
+  for (const f of testLevel.flowers) d.click(f.x + 16, f.y + 16)
+  const energy = s.energy
+  d.until((st) => st.beat === 'planks', '', 3)
+  check('story: energy waits for the flowers, then moves on', hint === 'Out of energy. Paint the flowers.' && energy === 1 && s.beat === 'planks' && Math.abs(s.camera.zoom - 1) < 0.02, `beat ${s.beat}`)
+
+  d.tap('V')
+  d.until((st) => st.drawing.active, walk, 5)
+  d.until((st) => st.player.x + PLAYER_W >= 20 * G - 0.5, walk, 12)
+  d.tick('R', null, 120)
+  const held = near(s.player.x + PLAYER_W, 20 * G, 0.6) && d.count('throw') === 2
+  d.tap('V')
+  d.scribble(18 * G, 4 * G, 150, 4)
+  d.until((st) => st.beat === 'clouds', '', 6)
+  check('story: planks are thrown, block the way and the crane clears it', held && d.count('crane') === 1 && s.beat === 'clouds' && s.owl.visible, `figure was at ${fmt(s.player.x)}`)
+
+  d.tap('V')
+  d.until((st) => st.player.x >= 26 * G, walk, 12)
+  d.tick('', null, 240)
+  d.tap('V')
+  const place = (id, x) => {
+    const b = d.body(id)
+    d.click(b.x + 20, b.y + 12)
+    d.tick('', { ...d.screen(x + 20, floor + 12), down: false }, 4)
+    d.click(x + 20, floor + 12)
+  }
+  place('cloudA', 28 * G)
+  place('cloudB', 31 * G)
+  const bridge = near(d.body('cloudA').y, floor, 0.01) && near(d.body('cloudB').x, 31 * G, 0.01)
+  d.tap('V')
+  d.until((st) => st.beat === 'colour', 'R', 12)
+  check('story: clouds are placed as a bridge and carry the figure across', bridge && s.beat === 'colour' && d.count('respawn') === 0, `clouds ${fmt(d.body('cloudA').x)},${fmt(d.body('cloudA').y)} and ${fmt(d.body('cloudB').x)},${fmt(d.body('cloudB').y)}`)
+
+  let shake = 0
+  let dark = 0
+  const reached = d.until((st) => {
+    shake = Math.max(shake, st.camera.shake)
+    dark = Math.max(dark, st.dark)
+    return st.finished
+  }, 'R', 30)
+  check('story: the owl leaves the bucket, the screen shakes, goes dark and colour floods back', reached && s.beat === 'done' && shake > 4 && dark > 0.95 && d.count('flood') === 1 && s.color === 1 && s.bucket.visible && s.player.mood === 'happy', `shake ${fmt(shake)} dark ${fmt(dark, 2)} colour ${fmt(s.color, 2)}`)
+  metric('test level story, played by script', s.time, 's')
+  const kinds = [...new Set(d.log.map((e) => e.type))].sort().join(' ')
+  metric('event types seen in the story', kinds)
+}
+
+function zoomChecks() {
+  const tall = (spawnX) => ({
+    width: WIDTH,
+    height: 900,
+    spawn: { x: spawnX, y: 600 - PLAYER_H },
+    solids: [{ x: 0, y: 600, w: WIDTH, h: 300 }],
+    bodies: [],
+    beats: [
+      { id: 'sad', at: 0, until: 5, script: [{ t: 0, lock: true }, { t: 1, camera: { zoom: 1.6, for: 2 } }] },
+      { id: 'clouds', at: 5, until: Infinity, script: [{ t: 0, lock: false }] },
+    ],
+  })
+  const cases = [
+    ['at the left edge', tall(20), 486],
+    ['at the right edge', tall(WIDTH - 44), 486],
+    ['in the middle', tall(1200), 486],
+    ['in the middle of a level as high as the screen', { ...makeLevel({ spawnX: 1200 }), beats: tall(0).beats }, 486],
+    ['in a level as high as the screen, left edge', { ...makeLevel({ spawnX: 20 }), beats: tall(0).beats }, 486],
   ]
-  for (const dt of [1 / 60, 1 / 30, 1 / 144]) runBot('test level from intro to end', testLevel, steps, { dt })
+  for (const [name, level] of cases) {
+    const engine = createEngine({ level })
+    let outside = 0
+    let peak = 1
+    let offCentre = Infinity
+    let biggest = 0
+    let reached = null
+    let last = null
+    for (let i = 0; i < 60 * 5; i++) {
+      engine.update(1 / 60, toInput('', false))
+      const s = engine.state
+      const c = s.camera
+      const w = 640 / c.zoom
+      const h = 486 / c.zoom
+      outside = Math.max(outside, -c.x, -c.y, c.x + w - level.width, c.y + h - level.height)
+      peak = Math.max(peak, c.zoom)
+      if (reached === null && c.zoom >= 1.599) reached = s.time - 1
+      const sx = (s.player.x + PLAYER_W / 2 - c.x) * c.zoom
+      const sy = (s.player.y + PLAYER_H * TUNING.chestHeight - c.y) * c.zoom
+      if (c.zoom >= 1.599) offCentre = Math.min(offCentre, Math.hypot(sx - 320, sy - 243))
+      if (last) biggest = Math.max(biggest, Math.hypot(sx - last.sx, sy - last.sy))
+      last = { sx, sy }
+    }
+    const edge = name.includes('edge') || name.includes('as high')
+    check(`zoom ${name}: the view stays inside the world`, outside < 0.01, `worst ${fmt(outside, 2)} px outside`)
+    check(`zoom ${name}: in and out within about 0.8 s, no jump`, peak > 1.59 && reached !== null && reached < 0.9 && Math.abs(engine.state.camera.zoom - 1) < 0.001 && biggest < 8, `reached after ${fmt(reached ?? 0, 2)} s, largest step ${fmt(biggest)} px`)
+    if (!edge) check(`zoom ${name}: the figure's chest sits in the centre of the screen`, offCentre < 1, `${fmt(offCentre, 2)} px off`)
+  }
 }
 
 movementMetrics()
@@ -782,7 +1196,12 @@ stackPuzzle()
 returnRule()
 pitPuzzle()
 cameraChecks()
-playthrough()
+
+zoomChecks()
+creativeChecks()
+characterChecks()
+storyRun()
+await craneChecks()
 
 console.log('Metrics')
 for (const m of metrics) console.log(`  ${m.name}: ${fmt(m.value)}${m.unit ? ` ${m.unit}` : ''}`)

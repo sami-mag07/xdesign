@@ -15,6 +15,8 @@ export const TUNING = {
   hopRest: 0.06,
   jumpVelocity: 550,
   jumpCut: 180,
+  airJumps: 0,
+  airJumpScale: 0.85,
   airSpeed: 200,
   airAccel: 1100,
   airDrag: 500,
@@ -23,6 +25,8 @@ export const TUNING = {
   jumpBuffer: 0.12,
   pushSpeed: 70,
   pushAccel: 400,
+  pushPower: 1,
+  pushSpeedMax: 130,
   bodyFriction: 600,
   dragSpeed: 70,
   dragHopVelocity: 150,
@@ -30,22 +34,45 @@ export const TUNING = {
   stepUp: 6,
   holeSnap: 3,
   returnDelay: 2,
-  paintEvery: 0.12,
-  paintRadius: 16,
-  landRadius: 22,
-  potRadius: 220,
-  potSize: 32,
+  cursorSpeed: 260,
+  cursorMargin: 6,
+  flowerSize: 32,
+  flowerMargin: 8,
+  owlWidth: 64,
+  owlHeight: 72,
+  bucketWidth: 40,
+  bucketHeight: 32,
+  dropSearch: 96,
+  dropGrid: 8,
+  dragDrop: 10,
+  strokeStep: 3,
+  strokePoints: 2000,
+  craneStrokeLength: 400,
+  craneArrive: 0.6,
+  craneLift: 2.5,
+  craneWidth: 96,
+  craneHeight: 128,
+  throwTime: 0.7,
+  throwArc: 90,
+  throwGap: 0.3,
+  floodTime: 1.5,
   lookAhead: 90,
   lookRate: 2,
   focusRate: 6,
   cameraRateX: 5,
   cameraRateY: 3,
-  cameraReturn: 2,
   cameraFloor: 0.68,
   cameraHeadroom: 150,
-  introDuration: 10,
-  endDuration: 10,
-  colorRate: 0.4,
+  cameraBlend: 1.5,
+  zoomTime: 0.8,
+  chestHeight: 0.4,
+}
+
+const KINDS = {
+  crate: { pushable: true, gravity: true },
+  plank: { pushable: true, needsPower: 2, gravity: true },
+  cloud: { pushable: false, gravity: false, oneWay: true },
+  crane: { pushable: false, gravity: false },
 }
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
@@ -55,30 +82,44 @@ const mix = (a, b, k) => a + (b - a) * k
 const near = (a, b) => Math.abs(a - b) < 0.5
 
 const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+const inside = (x, y, r, margin = 0) => x >= r.x - margin && x <= r.x + r.w + margin && y >= r.y - margin && y <= r.y + r.h + margin
 
-function sampleTrack(track, t) {
-  if (!track || track.length === 0) return null
-  if (t <= track[0].t) return track[0]
-  const last = track[track.length - 1]
+function samplePath(path, t) {
+  if (t <= path[0].t) return path[0]
+  const last = path[path.length - 1]
   if (t >= last.t) return last
   let i = 1
-  while (track[i].t < t) i++
-  const a = track[i - 1]
-  const b = track[i]
+  while (path[i].t < t) i++
+  const a = path[i - 1]
+  const b = path[i]
   const k = ease((t - a.t) / (b.t - a.t))
   return { x: mix(a.x, b.x, k), y: mix(a.y, b.y, k) }
 }
 
-export function createEngine({ level }) {
-  const T = TUNING
+export function strokeLength(strokes) {
+  let total = 0
+  for (const stroke of strokes) {
+    for (let i = 1; i < stroke.length; i++) total += Math.hypot(stroke[i].x - stroke[i - 1].x, stroke[i].y - stroke[i - 1].y)
+  }
+  return total
+}
+
+export function stagedRecognizer() {
+  return 'crane'
+}
+
+const FREE_PLAY = [{ id: 'clouds', at: 0, until: Infinity, script: [{ t: 0, creative: true }] }]
+
+export function createEngine({ level, character, recognize = stagedRecognizer }) {
+  const T = { ...TUNING, ...(character?.tuning ?? {}) }
   const solids = level.solids.map((s) => ({ x: s.x, y: s.y, w: s.w, h: s.h }))
   const lost = (level.lost ?? []).map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h }))
-  const intro = level.intro ?? {}
-  const outro = level.outro ?? {}
-  const introDuration = intro.duration ?? T.introDuration
-  const endDuration = outro.duration ?? T.endDuration
-  const drainStart = intro.drainAt ?? introDuration * 0.3
-  const drainEnd = drainStart + (intro.drainDuration ?? introDuration * 0.5)
+  const entries = (level.beats?.length ? level.beats : FREE_PLAY).map((b) => ({
+    id: b.id,
+    duration: (b.until ?? Infinity) - (b.at ?? 0),
+    script: [...(b.script ?? [])].sort((p, q) => (p.t ?? 0) - (q.t ?? 0)),
+    done: b.done ?? null,
+  }))
   const fullJumpHeight = (T.jumpVelocity * T.jumpVelocity) / (2 * T.gravity)
 
   const player = {
@@ -93,93 +134,163 @@ export function createEngine({ level }) {
     squash: 1,
     pushing: false,
     grabbing: false,
+    mood: 'neutral',
+    character: character?.id ?? 'pawn',
   }
 
-  const bodies = (level.bodies ?? []).map((b, i) => ({
-    id: b.id ?? `body${i}`,
-    kind: b.kind ?? 'crate',
-    x: b.x,
-    y: b.y,
-    w: b.w ?? GRID,
-    h: b.h ?? GRID,
-    vx: 0,
-    vy: 0,
-    grounded: false,
-    pushedNow: false,
-    mass: b.mass ?? 1,
-    pushable: b.pushable ?? true,
-    returns: b.returns ?? false,
-    lostTime: 0,
-    home: { x: b.x, y: b.y },
-  }))
+  const thrownIds = new Set()
+  for (const entry of entries) for (const step of entry.script) for (const id of step.throw?.ids ?? []) thrownIds.add(id)
 
-  const pots = (level.pots ?? []).map((p, i) => ({
-    id: p.id ?? `pot${i}`,
-    x: p.x,
-    y: p.y,
-    w: p.w ?? T.potSize,
-    h: p.h ?? T.potSize,
-    done: false,
-  }))
+  const makeBody = (b, i) => {
+    const kind = b.kind ?? 'crate'
+    const rules = KINDS[kind] ?? KINDS.crate
+    return {
+      id: b.id ?? `body${i}`,
+      kind,
+      x: b.x,
+      y: b.y,
+      w: b.w ?? GRID,
+      h: b.h ?? GRID,
+      vx: 0,
+      vy: 0,
+      grounded: false,
+      pushedNow: false,
+      mass: b.mass ?? 1,
+      pushable: b.pushable ?? (rules.pushable && (rules.needsPower ?? 0) <= T.pushPower),
+      gravity: rules.gravity,
+      oneWay: Boolean(rules.oneWay),
+      movable: b.movable ?? false,
+      held: false,
+      ghost: false,
+      flight: null,
+      returns: b.returns ?? false,
+      lostTime: 0,
+      home: { x: b.x, y: b.y },
+      view: null,
+    }
+  }
+  const everyBody = (level.bodies ?? []).map(makeBody)
+  const waiting = everyBody.filter((b) => thrownIds.has(b.id))
+  const bodies = everyBody.filter((b) => !thrownIds.has(b.id))
 
-  const villain = { x: level.spawn.x + 180, y: level.spawn.y - 140, visible: false }
-  const camera = { x: 0, y: 0 }
-  const moving = [player, ...bodies, villain, camera]
+  const flowers = (level.flowers ?? []).map((f, i) => ({ id: f.id ?? `flower${i}`, x: f.x, y: f.y, w: T.flowerSize, h: T.flowerSize, painted: false }))
+  const bucketBox = {
+    x: level.bucket?.x ?? 0,
+    y: level.bucket?.y ?? 0,
+    w: level.bucket?.w ?? T.bucketWidth,
+    h: level.bucket?.h ?? T.bucketHeight,
+  }
+
+  const owl = { x: 0, y: 0, w: T.owlWidth, h: T.owlHeight, visible: false, mood: 'smug', vacuum: false }
+  const camera = { x: 0, y: 0, zoom: 1, shake: 0 }
+  const cursor = { x: 0, y: 0, visible: false, holding: null, blocked: false }
+  const strokes = []
 
   const state = {
     time: 0,
-    phase: 'intro',
-    phaseTime: 0,
+    beat: entries[0].id,
+    beatTime: 0,
     finished: false,
+    mode: 'play',
+    locked: false,
     player: { ...player },
-    bodies: bodies.map((b) => ({ id: b.id, kind: b.kind, x: b.x, y: b.y, w: b.w, h: b.h })),
-    pots,
-    villain: { ...villain },
+    owl: { ...owl },
+    bodies: [],
+    flowers,
+    bucket: { x: bucketBox.x, y: bucketBox.y, w: bucketBox.w, h: bucketBox.h, visible: false },
+    cursor: { ...cursor },
+    energy: flowers.length ? 0 : 1,
+    bubble: null,
+    sign: { x: 0, y: 0, key: '', visible: false },
+    palette: { visible: false },
+    drawing: { active: false, x: 0, y: 0, w: 0, h: 0, strokes },
     camera: { ...camera },
     color: 1,
+    dark: 0,
     events: [],
   }
 
+  const director = {
+    lock: false,
+    creative: false,
+    gate: null,
+    owlPath: null,
+    owlStart: 0,
+    owlVacuum: false,
+    bubbleUntil: Infinity,
+    cam: null,
+    camUntil: Infinity,
+    camChanged: -10,
+    color: null,
+    dark: null,
+    shake: null,
+    drainUntil: -1,
+    throws: [],
+  }
+
+  let entryIndex = 0
+  let entryTime = 0
+  let nextStep = 0
+  let doneAt = null
+
   let accumulator = 0
   let jumpHeld = false
+  let creativeHeld = false
+  let actionHeld = false
+  let pending = { creative: false, press: false, release: false }
+  let lastPointer = null
+  let pointerTarget = null
   let jumpBuffer = 0
   let coyote = 0
   let jumping = false
   let hopping = false
   let hopBase = 0
   let hopRest = 0
+  let airJumpsLeft = 0
   let pushTimer = 0
   let pushEventTimer = 0
-  let paintTimer = 0
   let squashVelocity = 0
   let look = 0
   let lookDir = 1
   let focusX = player.x + player.w / 2
   let floorY = player.y + player.h
+  let centerX0 = 0
+  let centerY0 = 0
+  let zoomFrom = 1
+  let zoomTo = 1
+  let zoomClock = 1
+  let chestBlend = 0
   let grabbed = null
   let grabGap = 0
-  let drained = false
   let safe = { x: player.x, y: player.y }
-  let villainExit = null
+
+  let carried = null
+  let carryOffset = { x: 0, y: 0 }
+  let carryOrigin = { x: 0, y: 0 }
+  let carryFrom = { x: 0, y: 0 }
+  let stroke = null
+  let judging = false
+  let judgedLength = 0
+  let answer
+  let crane = null
+  let fresh = true
 
   const emit = (type, x, y, extra) => state.events.push({ type, x, y, ...extra })
   const centerX = (o) => o.x + o.w / 2
   const feet = () => player.y + player.h
-
-  function setPhase(phase) {
-    state.phase = phase
-    state.phaseTime = 0
-  }
+  const isBlock = (b) => !b.ghost && !b.oneWay
+  const viewWidth = () => VIEW.width / camera.zoom
+  const viewHeight = () => VIEW.height / camera.zoom
 
   function blockedAt(rect, ignore) {
     for (const s of solids) if (overlap(rect, s)) return true
-    for (const b of bodies) if (b !== ignore && overlap(rect, b)) return true
+    for (const b of bodies) if (b !== ignore && isBlock(b) && overlap(rect, b)) return true
     return false
   }
 
   function ridersOf(body) {
     return bodies.filter(
-      (o) => o !== body && Math.abs(o.y + o.h - body.y) < 0.5 && o.x < body.x + body.w && o.x + o.w > body.x,
+      (o) => o !== body && isBlock(o) && Math.abs(o.y + o.h - body.y) < 0.5 && o.x < body.x + body.w && o.x + o.w > body.x,
     )
   }
 
@@ -193,7 +304,7 @@ export function createEngine({ level }) {
       body.x = dx > 0 ? Math.max(startX, Math.min(body.x, o.x - body.w)) : Math.min(startX, Math.max(body.x, o.x + o.w))
     }
     for (const s of solids) hit(s)
-    for (const o of bodies) if (o !== body) hit(o)
+    for (const o of bodies) if (o !== body && isBlock(o)) hit(o)
     if (!pushed) hit(player)
     const moved = body.x - startX
     if (moved) for (const r of riders) moveBodyX(r, moved, pushed)
@@ -236,18 +347,20 @@ export function createEngine({ level }) {
   function movePlayerX(dx, dir) {
     if (!dx) return
     const sign = Math.sign(dx)
-    player.x = clamp(player.x + dx, 0, level.width - player.w)
+    const limit = director.gate === null ? level.width : Math.min(level.width, Math.max(director.gate, player.x + player.w))
+    player.x = clamp(player.x + dx, 0, limit - player.w)
     for (const s of solids) {
       if (!overlap(player, s) || tryStepUp(s)) continue
       player.x = sign > 0 ? s.x - player.w : s.x + s.w
       player.vx = 0
     }
     for (const b of bodies) {
-      if (!overlap(player, b) || tryStepUp(b)) continue
+      if (!isBlock(b) || !overlap(player, b) || tryStepUp(b)) continue
       if (dir === sign && b.pushable && b.grounded) {
-        const speed = (grabbed === b ? T.dragSpeed : T.pushSpeed) / b.mass
+        const base = grabbed === b ? T.dragSpeed : T.pushSpeed
+        const speed = Math.min(T.pushSpeedMax, (base * T.pushPower) / b.mass)
         if (b.vx * sign < 0) b.vx = 0
-        b.vx = approach(b.vx, sign * speed, (T.pushAccel / b.mass) * STEP)
+        b.vx = approach(b.vx, sign * speed, ((T.pushAccel * T.pushPower) / b.mass) * STEP)
         b.pushedNow = true
         if (moveBodyX(b, b.vx * STEP, true)) {
           notePush(b)
@@ -264,6 +377,7 @@ export function createEngine({ level }) {
   }
 
   function movePlayerY(dy) {
+    const before = feet()
     player.y += dy
     let ground = null
     const hit = (o, isSolid) => {
@@ -277,13 +391,17 @@ export function createEngine({ level }) {
       player.vy = 0
     }
     for (const s of solids) hit(s, true)
-    for (const b of bodies) hit(b, false)
+    for (const b of bodies) {
+      if (b.ghost) continue
+      if (!b.oneWay) hit(b, false)
+      else if (dy > 0 && before <= b.y + 0.01) hit(b, false)
+    }
     return ground
   }
 
   function freePlayer() {
     for (const b of bodies) {
-      if (!overlap(player, b)) continue
+      if (!isBlock(b) || !overlap(player, b)) continue
       const left = { x: b.x - player.w, y: player.y, w: player.w, h: player.h }
       const right = { x: b.x + b.w, y: player.y, w: player.w, h: player.h }
       const options = [left, right]
@@ -297,7 +415,7 @@ export function createEngine({ level }) {
     let best = null
     let bestScore = Infinity
     for (const b of bodies) {
-      if (!b.pushable || !b.grounded) continue
+      if (!isBlock(b) || !b.pushable || !b.grounded) continue
       const shared = Math.min(feet(), b.y + b.h) - Math.max(player.y, b.y)
       if (shared < player.h * 0.5) continue
       const right = b.x - (player.x + player.w)
@@ -322,7 +440,7 @@ export function createEngine({ level }) {
       const side = grabSide()
       const gap = side > 0 ? grabbed.x - (player.x + player.w) : player.x - (grabbed.x + grabbed.w)
       const shared = Math.min(feet(), grabbed.y + grabbed.h) - Math.max(player.y, grabbed.y)
-      if (!input.grab || !grabbed.grounded || gap > T.grabReach + 4 || shared < 4) grabbed = null
+      if (!input.grab || grabbed.ghost || !grabbed.grounded || gap > T.grabReach + 4 || shared < 4) grabbed = null
     }
     if (!grabbed && input.grab && player.onGround) {
       const found = findGrab()
@@ -377,12 +495,16 @@ export function createEngine({ level }) {
     jumpBuffer = jumpPressed ? T.jumpBuffer : Math.max(0, jumpBuffer - STEP)
     coyote = player.onGround ? T.coyote : Math.max(0, coyote - STEP)
     hopRest = Math.max(0, hopRest - STEP)
+    if (player.onGround) airJumpsLeft = T.airJumps
 
     const risen = hopBase - feet()
     if (jumpBuffer > 0 && coyote > 0 && !hopping) {
       startJump(dir, T.jumpVelocity)
     } else if (jumpBuffer > 0 && hopping && risen > -8) {
       startJump(dir, Math.sqrt(2 * T.gravity * Math.max(8, fullJumpHeight - risen)))
+    } else if (jumpBuffer > 0 && !player.onGround && airJumpsLeft > 0) {
+      airJumpsLeft--
+      startJump(dir, T.jumpVelocity * T.airJumpScale)
     } else if (player.onGround && dir && hopRest <= 0) {
       player.vy = -(grabbed ? T.dragHopVelocity : T.hopVelocity)
       player.vx = dir * (grabbed ? T.dragSpeed : T.hopSpeed)
@@ -427,15 +549,7 @@ export function createEngine({ level }) {
       player.squash = 1 - 0.35 * impact
       squashVelocity = 0
       hopRest = T.hopRest + 0.05 * impact
-      paintTimer = T.paintEvery
       emit('land', centerX(player), feet(), { r: impact })
-      if (state.phase !== 'intro') emit('paint', centerX(player), feet(), { r: T.landRadius + 16 * impact })
-    } else if (player.onGround && state.phase !== 'intro') {
-      paintTimer -= STEP
-      if (paintTimer <= 0) {
-        paintTimer = T.paintEvery
-        emit('paint', centerX(player), feet(), { r: T.paintRadius })
-      }
     }
 
     if (player.y > level.height + 120) {
@@ -461,14 +575,14 @@ export function createEngine({ level }) {
 
   function stepBodies() {
     for (const body of bodies) {
-      if (!body.pushedNow && body.vx) {
+      if (!body.ghost && !body.pushedNow && body.vx) {
         body.vx = body.grounded ? approach(body.vx, 0, T.bodyFriction * STEP) : 0
         if (body.vx && moveBodyX(body, body.vx * STEP)) settleIntoHole(body)
         else body.vx = 0
       }
       body.pushedNow = false
     }
-    const order = [...bodies].sort((a, b) => b.y - a.y)
+    const order = bodies.filter((b) => !b.ghost && b.gravity).sort((a, b) => b.y - a.y)
     for (const body of order) {
       const wasGrounded = body.grounded
       const fallSpeed = body.vy
@@ -483,7 +597,10 @@ export function createEngine({ level }) {
         body.grounded = true
       }
       for (const s of solids) hit(s)
-      for (const o of bodies) if (o !== body && o.y >= body.y) hit(o)
+      for (const o of bodies) {
+        if (o === body || o.ghost || o.y < body.y) continue
+        if (!o.oneWay || previousBottom <= o.y + 0.01) hit(o)
+      }
       if (previousBottom <= player.y + 1) hit(player)
       if (body.grounded && !wasGrounded && fallSpeed > 120) {
         emit('land', centerX(body), body.y + body.h, { id: body.id, r: clamp(fallSpeed / 600, 0.2, 1) })
@@ -501,10 +618,10 @@ export function createEngine({ level }) {
 
   function stepReturns() {
     for (const body of bodies) {
-      if (!body.returns) continue
+      if (!body.returns || body.ghost) continue
       const cx = centerX(body)
       const cy = body.y + body.h / 2
-      const inLost = lost.some((r) => cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h)
+      const inLost = lost.some((r) => inside(cx, cy, r))
       const resting = body.grounded && body.x === body.px && body.y === body.py && body !== grabbed
       body.lostTime = inLost && resting ? body.lostTime + STEP : 0
       if (body.lostTime < T.returnDelay) continue
@@ -523,70 +640,430 @@ export function createEngine({ level }) {
     }
   }
 
-  function stepPots() {
-    if (state.phase !== 'play') return
-    for (const pot of pots) {
-      if (pot.done || !overlap(player, pot)) continue
-      pot.done = true
-      emit('pot', centerX(pot), pot.y + pot.h / 2, { id: pot.id, r: T.potRadius })
+  function removeBody(body) {
+    const i = bodies.indexOf(body)
+    if (i >= 0) bodies.splice(i, 1)
+  }
+
+  function stepThrows() {
+    while (director.throws.length > 0 && director.throws[0].at <= state.time) {
+      const order = director.throws.shift()
+      const i = waiting.findIndex((b) => b.id === order.id)
+      if (i < 0) continue
+      const body = waiting.splice(i, 1)[0]
+      const from = order.from ?? { x: centerX(owl) - body.w / 2, y: owl.y + owl.h / 2 - body.h / 2 }
+      body.x = from.x
+      body.y = from.y
+      body.px = body.x
+      body.py = body.y
+      body.ghost = true
+      body.flight = { time: 0, from }
+      bodies.push(body)
+      emit('throw', centerX(body), body.y + body.h / 2, { id: body.id })
     }
-    if (pots.length > 0 && pots.every((p) => p.done)) {
-      setPhase('end')
-      villainExit = { x: camera.x + VIEW.width * 0.75, y: camera.y + VIEW.height * 0.3 }
+    for (const body of bodies) {
+      if (!body.flight) continue
+      body.flight.time += STEP
+      const k = clamp(body.flight.time / T.throwTime, 0, 1)
+      body.x = mix(body.flight.from.x, body.home.x, k)
+      body.y = mix(body.flight.from.y, body.home.y, k) - Math.sin(Math.PI * k) * T.throwArc
+      if (k < 1) continue
+      body.flight = null
+      body.ghost = false
+      body.vy = 0
+      body.grounded = false
+      emit('land', centerX(body), body.y + body.h, { id: body.id, r: 0.8 })
     }
+  }
+
+  function fits(body, x, y) {
+    const rect = { x, y, w: body.w, h: body.h }
+    if (rect.x < 0 || rect.x + rect.w > level.width) return false
+    if (overlap(rect, player)) return false
+    for (const s of solids) if (overlap(rect, s)) return false
+    for (const b of bodies) if (b !== body && !b.ghost && overlap(rect, b)) return false
+    return true
+  }
+
+  function findFree(body) {
+    if (fits(body, body.x, body.y)) return { x: body.x, y: body.y }
+    for (let r = 4; r <= T.dropSearch; r += 4) {
+      const options = [
+        [0, -r],
+        [r, 0],
+        [-r, 0],
+        [r, -r],
+        [-r, -r],
+        [0, r],
+      ]
+      for (const [dx, dy] of options) if (fits(body, body.x + dx, body.y + dy)) return { x: body.x + dx, y: body.y + dy }
+    }
+    return null
+  }
+
+  function release(body, x, y) {
+    body.x = x
+    body.y = y
+    body.px = x
+    body.py = y
+    body.vx = 0
+    body.vy = 0
+    body.grounded = false
+    body.ghost = false
+    body.held = false
+    carried = null
+    cursor.holding = null
+    cursor.blocked = false
+    emit('drop', centerX(body), body.y + body.h / 2, { id: body.id })
+  }
+
+  function tryDrop() {
+    const snapped = { x: Math.round(carried.x / T.dropGrid) * T.dropGrid, y: Math.round(carried.y / T.dropGrid) * T.dropGrid }
+    if (fits(carried, snapped.x, snapped.y)) {
+      release(carried, snapped.x, snapped.y)
+      return true
+    }
+    const spot = findFree(carried)
+    if (!spot) return false
+    release(carried, spot.x, spot.y)
+    return true
+  }
+
+  function setMode(mode) {
+    if (state.mode === mode) return
+    if (mode === 'play') {
+      if (carried && !tryDrop()) release(carried, carryOrigin.x, carryOrigin.y)
+      endStroke()
+      cursor.visible = false
+    } else {
+      cursor.x = centerX(player)
+      cursor.y = player.y + player.h / 2
+      cursor.px = cursor.x
+      cursor.py = cursor.y
+      cursor.visible = true
+      pointerTarget = null
+    }
+    state.mode = mode
+    emit('mode', centerX(player), player.y, { id: mode })
+  }
+
+  function startCrane() {
+    const planks = bodies.filter((b) => b.kind === 'plank' && !b.flight)
+    if (planks.length === 0) return
+    if (carried && carried.kind === 'plank') {
+      carried.held = false
+      carried = null
+      cursor.holding = null
+      cursor.blocked = false
+    }
+    const left = Math.min(...planks.map((b) => b.x))
+    const right = Math.max(...planks.map((b) => b.x + b.w))
+    const top = Math.min(...planks.map((b) => b.y))
+    const body = makeBody({ id: 'crane', kind: 'crane', x: (left + right) / 2 - T.craneWidth / 2, y: camera.y - T.craneHeight - 20, w: T.craneWidth, h: T.craneHeight }, 0)
+    body.ghost = true
+    body.px = body.x
+    body.py = body.y
+    bodies.push(body)
+    for (const plank of planks) {
+      plank.ghost = true
+      plank.vx = 0
+      plank.vy = 0
+    }
+    crane = { body, planks, time: 0, fromY: body.y, restY: top - T.craneHeight, offsets: planks.map((b) => b.y - (top - T.craneHeight)) }
+    state.drawing.active = false
+    endStroke()
+    emit('crane', centerX(body), crane.restY + T.craneHeight, { id: body.id })
+  }
+
+  function stepCrane() {
+    if (!crane) return
+    crane.time += STEP
+    const { body, planks } = crane
+    if (crane.time <= T.craneArrive) {
+      body.y = mix(crane.fromY, crane.restY, ease(crane.time / T.craneArrive))
+      return
+    }
+    const k = clamp((crane.time - T.craneArrive) / T.craneLift, 0, 1)
+    const outY = Math.min(camera.y, crane.restY) - T.craneHeight - Math.max(...planks.map((b) => b.h)) - 40
+    body.y = mix(crane.restY, outY, k * k)
+    planks.forEach((plank, i) => {
+      plank.y = body.y + crane.offsets[i]
+    })
+    if (k < 1) return
+    for (const plank of planks) removeBody(plank)
+    removeBody(body)
+    strokes.length = 0
+    crane = null
+  }
+
+  function judge() {
+    const total = strokeLength(strokes)
+    if (judging || crane || !state.drawing.active || total < judgedLength + T.craneStrokeLength) return
+    judgedLength = total
+    const result = recognize(strokes.map((s) => s.map((p) => ({ x: p.x, y: p.y }))))
+    if (result && typeof result.then === 'function') {
+      judging = true
+      result.then(
+        (label) => {
+          answer = label ?? null
+        },
+        () => {
+          answer = null
+        },
+      )
+    } else {
+      answer = result ?? null
+    }
+  }
+
+  function endStroke() {
+    if (!stroke) return
+    stroke = null
+    judge()
+  }
+
+  function pressAction() {
+    if (carried) {
+      tryDrop()
+      return
+    }
+    const body = [...bodies].reverse().find((b) => b.movable && !b.ghost && inside(cursor.x, cursor.y, b, T.cursorMargin))
+    if (body) {
+      carried = body
+      carryOffset = { x: cursor.x - body.x, y: cursor.y - body.y }
+      carryOrigin = { x: body.x, y: body.y }
+      carryFrom = { x: cursor.x, y: cursor.y }
+      body.ghost = true
+      body.held = true
+      body.vx = 0
+      body.vy = 0
+      if (grabbed === body) grabbed = null
+      cursor.holding = body.id
+      emit('grab', centerX(body), body.y + body.h / 2, { id: body.id })
+      return
+    }
+    const size = T.flowerSize
+    const flower = flowers.find((f) => !f.painted && inside(cursor.x, cursor.y, { x: f.x, y: f.y, w: size, h: size }, T.flowerMargin))
+    if (flower) {
+      flower.painted = true
+      state.energy = flowers.filter((f) => f.painted).length / flowers.length
+      emit('paint', flower.x + size / 2, flower.y + size / 2, { id: flower.id })
+      return
+    }
+    if (state.drawing.active && inside(cursor.x, cursor.y, state.drawing) && strokes.reduce((n, s) => n + s.length, 0) < T.strokePoints) {
+      stroke = [{ x: cursor.x, y: cursor.y }]
+      strokes.push(stroke)
+    }
+  }
+
+  function releaseAction() {
+    if (carried && Math.hypot(cursor.x - carryFrom.x, cursor.y - carryFrom.y) > T.dragDrop) tryDrop()
+    endStroke()
+  }
+
+  function stepCreative(input, edges) {
+    if (edges.creative && (director.creative || state.mode === 'creative')) setMode(state.mode === 'creative' ? 'play' : 'creative')
+    if (state.mode === 'creative' && !director.creative) setMode('play')
+    if (state.mode !== 'creative') return
+
+    const kx = (input.right ? 1 : 0) - (input.left ? 1 : 0)
+    const ky = (input.down ? 1 : 0) - (input.up ? 1 : 0)
+    const scale = kx && ky ? Math.SQRT1_2 : 1
+    cursor.x += kx * scale * T.cursorSpeed * STEP
+    cursor.y += ky * scale * T.cursorSpeed * STEP
+    if (pointerTarget) {
+      cursor.x = camera.x + pointerTarget.x / camera.zoom
+      cursor.y = camera.y + pointerTarget.y / camera.zoom
+      pointerTarget = null
+    }
+    cursor.x = clamp(cursor.x, camera.x, camera.x + viewWidth())
+    cursor.y = clamp(cursor.y, camera.y, camera.y + viewHeight())
+
+    if (carried) {
+      carried.x = clamp(cursor.x - carryOffset.x, 0, level.width - carried.w)
+      carried.y = cursor.y - carryOffset.y
+      cursor.blocked = !fits(carried, carried.x, carried.y)
+    }
+    if (edges.press) pressAction()
+    if (edges.release) releaseAction()
+
+    if (stroke) {
+      const last = stroke[stroke.length - 1]
+      const x = clamp(cursor.x, state.drawing.x, state.drawing.x + state.drawing.w)
+      const y = clamp(cursor.y, state.drawing.y, state.drawing.y + state.drawing.h)
+      if (Math.hypot(x - last.x, y - last.y) >= T.strokeStep) stroke.push({ x, y })
+    }
+  }
+
+  function applyAnswer() {
+    if (answer === undefined) return
+    const label = answer
+    answer = undefined
+    judging = false
+    if (label === 'crane') startCrane()
+  }
+
+  function runStep(step) {
+    const now = state.time
+    if ('lock' in step) director.lock = Boolean(step.lock)
+    if ('creative' in step) director.creative = Boolean(step.creative)
+    if ('gate' in step) director.gate = step.gate ?? null
+    if ('mood' in step) player.mood = step.mood
+    if ('owl' in step) {
+      if (!step.owl) {
+        director.owlPath = null
+        owl.visible = false
+      } else {
+        if (step.owl.path) {
+          director.owlPath = step.owl.path
+          director.owlStart = now
+          const first = samplePath(step.owl.path, 0)
+          owl.x = first.x
+          owl.y = first.y
+          if (!owl.visible) {
+            owl.px = owl.x
+            owl.py = owl.y
+          }
+        }
+        if (step.owl.mood) owl.mood = step.owl.mood
+        if ('vacuum' in step.owl) director.owlVacuum = Boolean(step.owl.vacuum)
+        owl.visible = true
+      }
+    }
+    if ('bubble' in step) {
+      if (!step.bubble) {
+        state.bubble = null
+      } else {
+        state.bubble = { who: step.bubble.who, text: step.bubble.text }
+        director.bubbleUntil = step.bubble.for ? now + step.bubble.for : Infinity
+        const at = step.bubble.who === 'owl' ? owl : player
+        emit('bubble', centerX(at), at.y, { id: step.bubble.who })
+      }
+    }
+    if ('camera' in step) {
+      director.cam = step.camera ?? null
+      director.camUntil = step.camera?.for ? now + step.camera.for : Infinity
+      director.camChanged = now
+    }
+    if (step.drain) {
+      const seconds = step.drain.for ?? 2
+      director.color = { from: state.color, to: 0, start: now, seconds }
+      director.drainUntil = now + seconds
+      emit('drain', centerX(owl), owl.y + owl.h / 2, { r: seconds })
+    }
+    if (step.flood) {
+      const seconds = step.flood.for ?? T.floodTime
+      director.color = { from: state.color, to: 1, start: now, seconds }
+      emit('flood', bucketBox.x + bucketBox.w / 2, bucketBox.y + bucketBox.h / 2, { r: seconds })
+    }
+    if (step.shake) director.shake = { start: now, seconds: step.shake.for ?? 0.5, strength: step.shake.strength ?? 6 }
+    if (step.dark) director.dark = { from: state.dark, to: step.dark.to ?? 1, start: now, seconds: step.dark.for ?? 0.5 }
+    if (step.throw) {
+      step.throw.ids.forEach((id, i) => director.throws.push({ at: now + i * T.throwGap, id, from: step.throw.from }))
+      director.throws.sort((p, q) => p.at - q.at)
+    }
+    if ('sign' in step) {
+      if (step.sign) Object.assign(state.sign, { x: step.sign.x, y: step.sign.y, key: step.sign.key, visible: true })
+      else state.sign.visible = false
+    }
+    if ('palette' in step) state.palette.visible = Boolean(step.palette)
+    if ('bucket' in step) state.bucket.visible = Boolean(step.bucket)
+    if ('drawing' in step) {
+      strokes.length = 0
+      stroke = null
+      judgedLength = 0
+      if (step.drawing) Object.assign(state.drawing, { active: true, x: step.drawing.x, y: step.drawing.y, w: step.drawing.w, h: step.drawing.h })
+      else state.drawing.active = false
+    }
+  }
+
+  function conditionMet(done) {
+    if ('energy' in done) return state.energy >= done.energy
+    if (done.clear) {
+      if (waiting.length > 0 && director.throws.length > 0) return false
+      return !bodies.some((b) => b.kind === 'plank' && overlap(b, done.clear))
+    }
+    if ('reach' in done) {
+      if (typeof done.reach === 'number') return player.x + player.w >= done.reach
+      return overlap(player, done.reach)
+    }
+    if (done.bucket) return state.bucket.visible && overlap(player, bucketBox)
+    return false
+  }
+
+  function enterEntry(index) {
+    const previous = entries[entryIndex]
+    entryIndex = index
+    entryTime = 0
+    nextStep = 0
+    doneAt = null
+    state.bubble = null
+    director.bubbleUntil = Infinity
+    if (index >= entries.length) {
+      state.beat = 'done'
+      state.beatTime = 0
+      state.finished = true
+      director.lock = false
+      return
+    }
+    if (entries[index].id !== previous?.id || index === 0) state.beatTime = 0
+    state.beat = entries[index].id
   }
 
   function stepStory() {
-    const t = state.phaseTime
-    if (state.phase === 'intro') {
-      const at = sampleTrack(intro.villainPath, t)
-      if (at) {
-        villain.x = at.x
-        villain.y = at.y
-      }
-      villain.visible = true
-      state.color = 1 - clamp((t - drainStart) / (drainEnd - drainStart), 0, 1)
-      if (!drained && t >= drainStart) {
-        drained = true
-        emit('drain', villain.x, villain.y, { r: drainEnd - drainStart })
-      }
-      if (t >= introDuration) {
-        villain.visible = false
-        state.color = 0
-        setPhase('play')
-      }
-      return
-    }
-    const total = pots.length || 1
-    const target = state.phase === 'end' ? 1 : pots.filter((p) => p.done).length / total
-    state.color = approach(state.color, target, T.colorRate * STEP)
-    if (state.phase === 'end') {
-      const at = sampleTrack(outro.villainPath, t)
-      if (at) {
-        villain.x = at.x
-        villain.y = at.y
+    const now = state.time
+    if (!state.finished) {
+      const entry = entries[entryIndex]
+      while (nextStep < entry.script.length && (entry.script[nextStep].t ?? 0) <= entryTime) runStep(entry.script[nextStep++])
+      let over
+      if (!entry.done) {
+        over = entryTime >= entry.duration
       } else {
-        const k = ease(clamp(t / (endDuration * 0.7), 0, 1))
-        villain.x = villainExit.x + 260 * k
-        villain.y = villainExit.y - 420 * k * k
+        if (doneAt === null && nextStep >= entry.script.length && conditionMet(entry.done)) doneAt = entryTime
+        over = doneAt !== null && entryTime - doneAt >= (entry.done.after ?? 0)
       }
-      if (t < STEP * 1.5) {
-        villain.px = villain.x
-        villain.py = villain.y
-      }
-      villain.visible = t < endDuration * 0.8
-      if (t >= endDuration) state.finished = true
+      if (over) enterEntry(entryIndex + 1)
     }
+
+    if (state.bubble && now >= director.bubbleUntil) state.bubble = null
+    if (director.cam && now >= director.camUntil) {
+      director.cam = null
+      director.camChanged = now
+    }
+    if (director.owlPath) {
+      const at = samplePath(director.owlPath, now - director.owlStart)
+      owl.x = at.x
+      owl.y = at.y
+    }
+    owl.vacuum = owl.visible && (director.owlVacuum || now < director.drainUntil)
+    if (director.color) {
+      const k = clamp((now - director.color.start) / director.color.seconds, 0, 1)
+      state.color = mix(director.color.from, director.color.to, k)
+      if (k >= 1) director.color = null
+    }
+    if (director.dark) {
+      const k = clamp((now - director.dark.start) / director.dark.seconds, 0, 1)
+      state.dark = mix(director.dark.from, director.dark.to, k)
+      if (k >= 1) director.dark = null
+    }
+    camera.shake = 0
+    if (director.shake) {
+      const k = (now - director.shake.start) / director.shake.seconds
+      if (k >= 1) director.shake = null
+      else camera.shake = director.shake.strength * (1 - k)
+    }
+    state.locked = director.lock
   }
 
-  function cameraTarget() {
-    const maxX = Math.max(0, level.width - VIEW.width)
-    const maxY = Math.max(0, level.height - VIEW.height)
-    const scripted = state.phase === 'intro' ? sampleTrack(intro.cameraPath, state.phaseTime) : null
-    if (scripted) return { x: clamp(scripted.x, 0, maxX), y: clamp(scripted.y, 0, maxY) }
+  function cameraCenter() {
+    const w = viewWidth()
+    const h = viewHeight()
+    const fixed = director.cam && director.cam.x != null && director.cam.y != null
+    const cx = fixed ? director.cam.x + w / 2 : focusX + look / camera.zoom
+    const cy = fixed ? director.cam.y + h / 2 : floorY - h * T.cameraFloor + h / 2
     return {
-      x: clamp(focusX + look - VIEW.width / 2, 0, maxX),
-      y: clamp(floorY - VIEW.height * T.cameraFloor, 0, maxY),
+      x: level.width > w ? clamp(cx, w / 2, level.width - w / 2) : level.width / 2,
+      y: level.height > h ? clamp(cy, h / 2, level.height - h / 2) : level.height - h / 2,
     }
   }
 
@@ -595,34 +1072,56 @@ export function createEngine({ level }) {
     else if (feet() < floorY - T.cameraHeadroom) floorY = feet() + T.cameraHeadroom
     focusX += (centerX(player) - focusX) * (1 - Math.exp(-T.focusRate * STEP))
     look += (lookDir * T.lookAhead - look) * (1 - Math.exp(-T.lookRate * STEP))
-    const target = cameraTarget()
-    const settle = state.phase === 'play' && intro.cameraPath ? ease(clamp(state.phaseTime / T.cameraReturn, 0.02, 1)) : 1
-    camera.x += (target.x - camera.x) * (1 - Math.exp(-T.cameraRateX * settle * STEP))
-    camera.y += (target.y - camera.y) * (1 - Math.exp(-T.cameraRateY * settle * STEP))
+    const zoom = director.cam?.zoom ?? 1
+    if (zoom !== zoomTo) {
+      zoomFrom = camera.zoom
+      zoomTo = zoom
+      zoomClock = 0
+    }
+    zoomClock = Math.min(1, zoomClock + STEP / T.zoomTime)
+    camera.zoom = mix(zoomFrom, zoomTo, ease(zoomClock))
+    const onFigure = zoomTo > 1 && !(director.cam && director.cam.x != null && director.cam.y != null)
+    chestBlend = approach(chestBlend, onFigure ? 1 : 0, STEP / T.zoomTime)
+    const target = cameraCenter()
+    const blend = ease(clamp((state.time - director.camChanged) / T.cameraBlend, 0.02, 1))
+    centerX0 += (target.x - centerX0) * (1 - Math.exp(-T.cameraRateX * blend * STEP))
+    centerY0 += (target.y - centerY0) * (1 - Math.exp(-T.cameraRateY * blend * STEP))
+    const k = ease(chestBlend)
+    const cx = mix(centerX0, centerX(player), k)
+    const cy = mix(centerY0, player.y + player.h * T.chestHeight, k)
+    const w = viewWidth()
+    const h = viewHeight()
+    camera.x = level.width > w ? clamp(cx - w / 2, 0, level.width - w) : (level.width - w) / 2
+    camera.y = level.height > h ? clamp(cy - h / 2, 0, level.height - h) : level.height - h
   }
 
-  const idle = { left: false, right: false, jump: false, grab: false }
+  const idle = { left: false, right: false, up: false, down: false, jump: false, grab: false, creative: false, action: false, pointer: null }
 
-  function step(input, jumpPressed) {
-    for (const o of moving) {
+  function step(input, edges) {
+    for (const o of [player, owl, camera, cursor, ...bodies]) {
       o.px = o.x
       o.py = o.y
     }
+    camera.pzoom = camera.zoom
     state.time += STEP
-    state.phaseTime += STEP
-    const controls = state.phase === 'intro' ? idle : input
-    stepPlayer(controls, state.phase !== 'intro' && jumpPressed)
+    state.beatTime += STEP
+    entryTime += STEP
+    applyAnswer()
+    stepCreative(input, edges)
+    const free = state.mode === 'play' && !director.lock
+    stepPlayer(free ? input : idle, free && edges.jump)
+    stepThrows()
+    stepCrane()
     stepBodies()
     stepReturns()
-    stepPots()
     stepStory()
     stepCamera()
   }
 
   function publish(alpha) {
     const place = (view, o) => {
-      view.x = mix(o.px, o.x, alpha)
-      view.y = mix(o.py, o.y, alpha)
+      view.x = mix(o.px ?? o.x, o.x, alpha)
+      view.y = mix(o.py ?? o.y, o.y, alpha)
     }
     const p = state.player
     place(p, player)
@@ -633,31 +1132,64 @@ export function createEngine({ level }) {
     p.squash = player.squash
     p.pushing = player.pushing
     p.grabbing = player.grabbing
-    bodies.forEach((b, i) => place(state.bodies[i], b))
-    place(state.villain, villain)
-    state.villain.visible = villain.visible
+    p.mood = player.mood
+    state.bodies.length = 0
+    for (const b of bodies) {
+      if (!b.view) b.view = { id: b.id, kind: b.kind, x: b.x, y: b.y, w: b.w, h: b.h, movable: b.movable, held: false }
+      place(b.view, b)
+      b.view.held = b.held
+      state.bodies.push(b.view)
+    }
+    place(state.owl, owl)
+    state.owl.visible = owl.visible
+    state.owl.mood = owl.mood
+    state.owl.vacuum = owl.vacuum
+    place(state.cursor, cursor)
+    state.cursor.visible = cursor.visible
+    state.cursor.holding = cursor.holding
+    state.cursor.blocked = cursor.blocked
     place(state.camera, camera)
+    state.camera.zoom = mix(camera.pzoom ?? camera.zoom, camera.zoom, alpha)
+    state.camera.shake = camera.shake
   }
 
   function update(dt, input = idle) {
-    state.events.length = 0
+    if (!fresh) state.events.length = 0
+    fresh = false
     accumulator += clamp(dt, 0, 0.1)
-    let jumpPressed = Boolean(input.jump) && !jumpHeld
-    jumpHeld = Boolean(input.jump)
+    const jump = Boolean(input.jump)
+    const creative = Boolean(input.creative)
+    const action = Boolean(input.action) || Boolean(input.pointer?.down)
+    let jumpPressed = jump && !jumpHeld
+    if (creative && !creativeHeld) pending.creative = true
+    if (action && !actionHeld) pending.press = true
+    if (!action && actionHeld) pending.release = true
+    jumpHeld = jump
+    creativeHeld = creative
+    actionHeld = action
+    const pointer = input.pointer
+    if (pointer && (!lastPointer || pointer.x !== lastPointer.x || pointer.y !== lastPointer.y)) pointerTarget = { x: pointer.x, y: pointer.y }
+    lastPointer = pointer ? { x: pointer.x, y: pointer.y } : null
     while (accumulator >= STEP) {
       accumulator -= STEP
-      step(input, jumpPressed)
+      step(input, { jump: jumpPressed, ...pending })
       jumpPressed = false
+      pending = { creative: false, press: false, release: false }
     }
     if (jumpPressed) jumpBuffer = T.jumpBuffer
     publish(accumulator / STEP)
   }
 
-  Object.assign(camera, cameraTarget())
-  for (const o of moving) {
-    o.px = o.x
-    o.py = o.y
-  }
+  stepStory()
+  camera.zoom = director.cam?.zoom ?? 1
+  zoomFrom = camera.zoom
+  zoomTo = camera.zoom
+  const start = cameraCenter()
+  centerX0 = start.x
+  centerY0 = start.y
+  director.camChanged = -10
+  camera.x = clamp(centerX0 - viewWidth() / 2, 0, Math.max(0, level.width - viewWidth()))
+  camera.y = level.height > viewHeight() ? clamp(centerY0 - viewHeight() / 2, 0, level.height - viewHeight()) : level.height - viewHeight()
   publish(1)
 
   return { state, update }

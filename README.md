@@ -134,7 +134,19 @@ Movement, for level design, measured by `node src/game/engine/check.js`: a hop i
 
 A body with `returns: true` goes back to where it started once it has rested for 2 seconds with its centre inside one of the level's `lost` rectangles, `lost: [{ x, y, w, h }]`. Resting means it stands on something, did not move and is not held. It waits as long as its start position is taken or the figure stands on it. The engine sends `return` with `id`, `x`, `y` at the start position. That keeps the stack puzzle solvable when the small crate ends up on the ground.
 
-The level holds the world and the story as data: `width`, `height`, `spawn`, `solids`, `bodies`, `flowers`, `bucket`, `lost` and `beats`, a list of `{ id, at, until, script }` where the script names what the owl, the camera and the bubbles do. The texts of all bubbles live in the level.
+The level holds the world and the story as data: `width`, `height`, `spawn`, `solids`, `bodies`, `flowers`, `bucket`, `tree`, `lost` and `beats`. The texts of all bubbles live in the level.
+
+`beats` is a list of `{ id, at, until, script, done }`. `script` is a list of steps `{ t, ... }` with `t` counted from the start of the entry. A step can set `owl { path, mood, vacuum }`, `bubble { who, text, for }`, `camera { x, y, zoom, for }`, `drain { for }`, `flood { for }`, `shake { for, strength }`, `dark { to, for }`, `throw { ids, from }`, `sign { x, y, key }`, `palette`, `bucket`, `mood`, `lock`, `creative`, `gate` and `drawing { x, y, w, h }`. What a step sets stays until it is changed, only the bubble is cleared with each new entry. Without `done` the entry ends by the clock, otherwise by `{ energy: 1 }`, `{ clear: rect }`, `{ reach: x }` or `{ bucket: true }`.
+
+More state than listed above: `locked` while the script blocks walking, `palette.visible`, `dark` from 0 to 1, `cursor.blocked` when the held body cannot be dropped there. The owl is a box of 64 by 72, a flower of 32 by 32, the cursor is in world pixels.
+
+The camera's `x` and `y` are the top-left corner of the visible world, which is 640 divided by `zoom` wide and 486 divided by `zoom` high. Draw with `scale(zoom)`, then `translate(-x, -y)`. `shake` is a strength in pixels, the renderer jitters by it.
+
+In creative mode the arrow keys move the cursor at 260 pixels a second, a moving mouse takes it over. Space or a click grabs a movable body, the next press drops it, dragging works too. A drop snaps to a grid of 8 and moves to the nearest free spot, or is refused. Clouds do not fall and carry the figure from above, planks fall and block the way.
+
+The crane: strokes are collected inside the drawing area. Once they add up to 400 pixels the engine asks `recognize(strokes)`, passed as `createEngine({ level, character, recognize })`. It may return a label or a promise of one, only `crane` calls the crane. Without it every drawing counts as a crane. The crane arrives, lifts every plank out over 2.5 seconds and leaves.
+
+Characters, measured: Pip jumps 83 high and 120 wide. Boing with the double jump reaches 141 high and 200 wide. Brick pushes twice as fast and is the only one who can shove planks.
 
 Characters are listed in `src/game/characters.js`: `{ id, name, ability, tuning }`. The engine applies `tuning` on top of its own numbers, the renderer draws the figure by `id`.
 
