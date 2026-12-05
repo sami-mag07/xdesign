@@ -12,18 +12,19 @@ const uiModule = optional(import.meta.glob('./ui/index.js', { eager: true }))
 const soundModule = optional(import.meta.glob('./sound/index.js', { eager: true }))
 
 const KEYS = {
-  left: ['ArrowLeft', 'a', 'A'],
-  right: ['ArrowRight', 'd', 'D'],
-  up: ['ArrowUp', 'w', 'W'],
-  down: ['ArrowDown', 's', 'S'],
-  jump: [' ', 'ArrowUp', 'w', 'W'],
-  grab: ['Shift', 'x', 'X'],
-  creative: ['v', 'V'],
-  action: [' '],
-  start: ['Enter'],
-  next: ['e', 'E'],
-  prev: ['q', 'Q'],
-  pick: ['1', '2', '3', '4', '5'],
+  left: ['ArrowLeft', 'KeyA'],
+  right: ['ArrowRight', 'KeyD'],
+  up: ['ArrowUp', 'KeyW'],
+  down: ['ArrowDown', 'KeyS'],
+  jump: ['Space', 'ArrowUp', 'KeyW'],
+  grab: ['ShiftLeft', 'ShiftRight', 'KeyX'],
+  creative: ['KeyV'],
+  back: ['Escape'],
+  action: ['Space'],
+  start: ['Enter', 'NumpadEnter'],
+  next: ['KeyE'],
+  prev: ['KeyQ'],
+  pick: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'],
 }
 const GAME_KEYS = new Set(Object.values(KEYS).flat())
 
@@ -93,18 +94,18 @@ export function mountGame(container) {
 
   const held = new Set()
   const down = (e) => {
-    if (!GAME_KEYS.has(e.key)) return
+    if (!GAME_KEYS.has(e.code)) return
     e.preventDefault()
     if (!engine && !e.repeat) {
       const n = characters.length
-      if (KEYS.left.includes(e.key)) menu.index = (menu.index + n - 1) % n
-      else if (KEYS.right.includes(e.key)) menu.index = (menu.index + 1) % n
-      else if (KEYS.start.includes(e.key) || e.key === ' ') start()
+      if (KEYS.left.includes(e.code)) menu.index = (menu.index + n - 1) % n
+      else if (KEYS.right.includes(e.code)) menu.index = (menu.index + 1) % n
+      else if (KEYS.start.includes(e.code) || e.code === 'Space') start()
     }
-    held.add(e.key)
+    held.add(e.code)
     sound?.setMuted(false)
   }
-  const up = (e) => held.delete(e.key)
+  const up = (e) => held.delete(e.code)
   const clear = () => held.clear()
   window.addEventListener('keydown', down)
   window.addEventListener('keyup', up)
@@ -131,6 +132,7 @@ export function mountGame(container) {
         grab: pressed('grab'),
         creative: pressed('creative'),
         action: pressed('action'),
+        back: pressed('back'),
         pick: KEYS.pick.findIndex((k) => held.has(k)) + 1 || null,
         cycle: (pressed('next') ? 1 : 0) - (pressed('prev') ? 1 : 0),
         pointer,

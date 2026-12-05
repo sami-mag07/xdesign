@@ -76,8 +76,8 @@ function hintFor(state) {
   if (state.hint) return state.hint
   if (state.bubble?.who === 'hint') return state.bubble.text
   if (state.mode === 'creative') {
-    if (state.drawing?.active) return 'HOLD SPACE TO DRAW   V BACK'
-    return state.cursor?.holding ? 'SPACE DROP   V BACK' : 'ARROWS MOVE   SPACE PAINT   V BACK'
+    if (state.drawing?.active) return 'HOLD SPACE TO DRAW   V OR ESC BACK'
+    return state.cursor?.holding ? 'SPACE DROP   V OR ESC BACK' : 'HOLD SPACE AND MOVE TO PAINT   V OR ESC BACK'
   }
   if (state.palette?.visible && !state.locked) return 'PRESS V TO PAINT'
   return null
@@ -176,6 +176,36 @@ function drawDrawingArea(ctx, state) {
   if (!d.strokes?.length) text(ctx, 'DRAW HERE', a.x + w / 2, a.y + h / 2, 8, PAPER)
 }
 
+function drawFlowerProgress(ctx, state) {
+  const flowers = state.flowers ?? []
+  if (!flowers.length || !state.palette?.visible) return
+  const done = flowers.filter((f) => f.painted).length
+  text(ctx, `FLOWERS ${done}/${flowers.length}`, 18, 42, 8, done === flowers.length ? MINT : PAPER, 'left')
+  if (state.mode !== 'creative') return
+  const zoom = state.camera.zoom || 1
+  for (const f of flowers) {
+    if (f.painted) continue
+    const p = toScreen(state, f.x + (f.w ?? 32) / 2, f.y)
+    const y = p.y - 12 * zoom
+    if (p.x < -20 || p.x > W + 20) continue
+    const k = Math.max(0, Math.min(1, f.progress ?? 0))
+    ctx.lineCap = 'round'
+    ctx.lineWidth = 4
+    ctx.strokeStyle = INK
+    ctx.globalAlpha = 0.45
+    ctx.beginPath()
+    ctx.arc(p.x, y, 9, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.globalAlpha = 1
+    if (k > 0) {
+      ctx.strokeStyle = GOLD
+      ctx.beginPath()
+      ctx.arc(p.x, y, 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k)
+      ctx.stroke()
+    }
+  }
+}
+
 export function drawHud(ctx, state) {
   ctx.save()
   ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -183,6 +213,7 @@ export function drawHud(ctx, state) {
   drawSign(ctx, state)
   drawBubble(ctx, state)
   drawEnergy(ctx, state)
+  drawFlowerProgress(ctx, state)
   drawPalette(ctx, state)
   drawHint(ctx, state)
   ctx.restore()

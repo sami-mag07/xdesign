@@ -65,9 +65,9 @@ The story runs over two levels. The full plan with open questions is in `docs/LE
 | Level | Beat | What happens |
 |---|---|---|
 | Menu | | Dark blue screen, the title in arcade lettering, text only. Left and right pick a character, Enter starts. |
-| 1 The Grey Forest | `meadow` | The meadow is full of bright flowers. The owl swoops in, a bubble, the vacuum pulls every colour out. The owl leaves. |
+| 1 The Grey Forest | `meadow` | The meadow is full of bright flowers. The owl swoops in, a bubble, the vacuum pulls every colour out. The owl stays and watches. |
 | | `sad` | The figure turns sad, the camera moves in on it, bubble "I don't know what to do...", the camera moves out. The brush and the V sign appear. |
-| | `energy` | Bubble "Out of energy. Paint the flowers." V opens creative mode. The player paints the grey flowers freely, they keep the strokes. |
+| | `energy` | Bubble "Out of energy. Paint the flowers." V opens creative mode. The player paints the grey flowers freely, they keep the strokes. The owl grows uneasy with every flower and flies off once all are painted. |
 | | `planks` | The owl comes back and throws planks across the path. The player draws a crane, the crane appears and lifts them away. |
 | | `run` | A jump and run to the right with a gap crossed on movable clouds. Day turns slowly into night with the distance: sky and light shift, stars and fireflies come out. |
 | | `hut` | At night a wooden hut. Up at the door, the figure walks in, the screen fades, it sleeps. Level 1 is done. |
