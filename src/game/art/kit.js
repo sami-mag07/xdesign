@@ -29,8 +29,10 @@ export const GREY_PLAY = { ink: c => drain(c, 0, 0.8), light: false }
 export const TONE = {
   plum: mix(PAL.wine, PAL.indigo, 0.5),
   floor: PAL.wine,
-  floorLow: mix(PAL.wine, PAL.night, 0.3),
+  floorMid: mix(PAL.wine, PAL.night, 0.2),
+  floorLow: mix(PAL.wine, PAL.night, 0.42),
   deck: PAL.sage,
+  deckDark: mix(PAL.sage, PAL.indigo, 0.42),
   deckLight: mix(PAL.sage, WARM, 0.55),
   plank: mix(PAL.ochre, PAL.wine, 0.5),
   farDark: mix(PAL.sky, PAL.indigo, 0.8),
@@ -165,33 +167,77 @@ function hash(a, b) {
   return (h ^ (h >>> 16)) >>> 0
 }
 
-export function floor(ctx, th, x, y, w, h) {
+const strataA = (x, y) => y + 34 + 8 * Math.sin(x / 61) + 4 * Math.sin(x / 23 + 1)
+const strataB = (x, y) => y + 57 + 7 * Math.sin(x / 83 + 2) + 4 * Math.sin(x / 31)
+
+export function ground(ctx, th, x, y, w, h) {
+  const top = th.ink(TONE.floor)
+  const mid = th.ink(TONE.floorMid)
+  const low = th.ink(TONE.floorLow)
   ctx.save()
   ctx.beginPath()
   ctx.rect(x, y, w, h)
   ctx.clip()
-  ctx.fillStyle = css(th.ink(TONE.floor))
+  ctx.fillStyle = css(top)
   ctx.fillRect(x, y, w, h)
-  ctx.fillStyle = css(th.ink(TONE.floorLow))
-  ctx.beginPath()
-  ctx.moveTo(x, y + h)
-  for (let px = x; px <= x + w + 8; px += 8) ctx.lineTo(px, y + 52 + 7 * Math.sin(px / 46) + 3 * Math.sin(px / 17))
-  ctx.lineTo(x + w, y + h)
-  ctx.closePath()
-  ctx.fill()
-  ctx.fillStyle = css(th.ink(TONE.deck))
-  ctx.fillRect(x, y, w, 9)
-  ctx.beginPath()
-  for (let sx = Math.floor(x / 16) * 16; sx < x + w; sx += 16) {
-    ctx.moveTo(sx + 16, y + 9)
-    ctx.arc(sx + 8, y + 9, 8, 0, Math.PI)
+  for (const [edge, tone] of [[strataA, mid], [strataB, low]]) {
+    ctx.fillStyle = css(tone)
+    ctx.beginPath()
+    ctx.moveTo(x - 6, y + h + 2)
+    for (let px = x - 6; px <= x + w + 6; px += 6) ctx.lineTo(px, edge(px, y))
+    ctx.lineTo(x + w + 6, y + h + 2)
+    ctx.closePath()
+    ctx.fill()
   }
-  ctx.fill()
-  if (th.light) {
-    ctx.fillStyle = css(TONE.deckLight)
-    ctx.fillRect(x, y, w, 3)
+  for (let i = Math.floor(x / 104) - 1; i * 104 < x + w + 20; i++) {
+    const key = hash(i, 17)
+    const kind = key % 4
+    if (kind === 0) continue
+    const cx = i * 104 + 18 + ((key >> 4) % 68)
+    const size = 8 + ((key >> 10) % 7)
+    const cy = y + 26 + size + ((key >> 14) % Math.max(1, h - 44 - size * 2))
+    if (cy + size > y + h - 3) continue
+    const here = cy < strataA(cx, y) ? 0 : cy < strataB(cx, y) ? 1 : 2
+    const tone = here === 0 ? low : top
+    if (kind === 1) {
+      fill(ctx, poly(turn([[cx - size, cy - size], [cx + size, cy - size], [cx + size, cy + size], [cx - size, cy + size]], cx, cy, ((key >> 20) % 10) * 0.12 - 0.6), 3), tone)
+    } else if (kind === 2) {
+      fill(ctx, disc(cx, cy, size * 0.8), tone)
+    } else {
+      fill(ctx, disc(cx, cy, size), tone)
+      fill(ctx, disc(cx - size * 0.3, cy, size * 0.17), mid)
+      fill(ctx, disc(cx + size * 0.3, cy, size * 0.17), mid)
+    }
   }
   ctx.restore()
+}
+
+export function pile(ctx, th, x, y, w, thick = 13, openLeft = false, openRight = false) {
+  const x0 = x - (openLeft ? 4 : 0)
+  const x1 = x + w + (openRight ? 4 : 0)
+  const droop = px => (openLeft ? 6 * Math.exp(-(((px - x0) / 7) ** 2)) : 0) + (openRight ? 6 * Math.exp(-(((px - x1) / 7) ** 2)) : 0)
+  const lower = px => y + thick + 3.2 * Math.sin(px / 9.5) + 2.6 * Math.sin(px / 23 + 1.3) + 1.6 * Math.sin(px / 4.7 + 2) + droop(px)
+  const upper = px => y - Math.max(0, 1.5 * Math.sin(px / 6.1) + 1.2 * Math.sin(px / 2.9 + 1))
+  const band = (topEdge, bottomEdge, tone) => {
+    ctx.fillStyle = css(tone)
+    ctx.beginPath()
+    ctx.moveTo(x0, topEdge(x0))
+    for (let px = x0; px <= x1; px += 2) ctx.lineTo(px, topEdge(px))
+    ctx.lineTo(x1, topEdge(x1))
+    ctx.lineTo(x1, bottomEdge(x1))
+    for (let px = x1; px >= x0; px -= 2) ctx.lineTo(px, bottomEdge(px))
+    ctx.lineTo(x0, bottomEdge(x0))
+    ctx.closePath()
+    ctx.fill()
+  }
+  band(upper, lower, th.ink(TONE.deckDark))
+  band(upper, px => lower(px) - 3.5, th.ink(TONE.deck))
+  if (th.light) band(upper, px => y + 3, TONE.deckLight)
+}
+
+export function floor(ctx, th, x, y, w, h) {
+  ground(ctx, th, x, y, w, h)
+  pile(ctx, th, x, y, w)
 }
 
 export function blocks(ctx, th, x, y, w, h) {
