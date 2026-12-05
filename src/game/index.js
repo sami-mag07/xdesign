@@ -68,7 +68,9 @@ export function mountGame(container, options = {}) {
 
   const params = new URLSearchParams(window.location.search)
   const lookOnly = params.has('look') && lookModule?.drawLookTest
-  const levels = options.levels ?? (params.has('testlevel') || !levelModule?.levels ? [testLevel] : levelModule.levels)
+  const all = options.levels ?? (params.has('testlevel') || !levelModule?.levels ? [testLevel] : levelModule.levels)
+  const first = Math.min(all.length, Math.max(1, Number(params.get('level')) || 1)) - 1
+  const levels = options.levels ? all : all.slice(first)
   const level = levels[0]
   const renderer = artModule?.createRenderer?.({ level, levels })
   const menu = { characters, index: 0, time: 0 }

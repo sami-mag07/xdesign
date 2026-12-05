@@ -178,7 +178,7 @@ Characters are listed in `src/game/characters.js`: `{ id, name, ability, tuning 
 
 Keys: arrows or A and D, jump on Space, Up or W, grab on Shift or X, creative mode on V. In the menu left, right and Enter.
 
-`tv.html?look` shows the art look test instead of the game, `tv.html?testlevel` runs the engine's small test level.
+`tv.html?look` shows the art look test instead of the game, `tv.html?testlevel` runs the engine's small test level. `tv.html?level=2` starts in the second level, `?nomenu` skips the menu, `?character=fig` picks a figure, `?still` switches the power-on animation off for screenshots.
 
 | Module | Exports |
 |---|---|

@@ -237,8 +237,8 @@ export function bud(ctx, th, x, y, w, h, trunkX, tone = null) {
   const cy = y + h / 2
   const out = trunkX < cx ? 1 : -1
   stroke(ctx, th.ink(mix(PAL.deep, PAL.ink, 0.25)), 5, c => {
-    c.moveTo(cx - out * (w * 0.5 + 14), cy + 8)
-    c.quadraticCurveTo(cx - out * w * 0.4, cy + 8, cx - out * 3, cy + 3)
+    c.moveTo(trunkX + out * 20, cy + 26)
+    c.quadraticCurveTo(cx - out * w * 0.9, cy + 22, cx - out * 3, cy + 3)
   })
   ctx.fillStyle = css(tone ?? th.ink(PAL.grass))
   ctx.beginPath()
