@@ -109,7 +109,7 @@ const KINDS = {
 
 // Superpowers (characters.js `power.id`). The meter fills with creative acts and one use empties it.
 export const POWER = {
-  charge: { paint: 0.34, crane: 0.3, build: 0.25, gift: 0.5 },
+  charge: { paint: 0.34, crane: 0.3, build: 0.25, gift: 0.5, used: 0.35 },
   heartHeight: 250,
   slingSpeed: 560,
   slingTime: 0.85,
@@ -232,7 +232,45 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
     script: [...(b.script ?? [])].sort((p, q) => (p.t ?? 0) - (q.t ?? 0)),
     done: b.done ?? null,
   }))
-  const fullJumpHeight = (T.jumpVelocity * T.jumpVelocity) / (2 * T.gravity)
+  let fullJumpHeight = (T.jumpVelocity * T.jumpVelocity) / (2 * T.gravity)
+
+  // Energy is the colour around the figure. Where the world is grey it walks slower and jumps lower
+  // (about two thirds of the height: the 64 high ledges need colour or a drawing, small steps don't);
+  // painting the place around it brings it back. Never a punishment: it only ever slows, and colour
+  // anywhere near is enough. Colour comes from the whole world being in colour, painted flowers and
+  // the patches the brush paints (`spots`).
+  const spots = []
+  let vigor = 1
+  const BASE = { jumpVelocity: T.jumpVelocity, hopSpeed: T.hopSpeed, airSpeed: T.airSpeed }
+  const colourAt = (x, y) => {
+    if (state.color >= 0.95) return 1
+    let v = state.color
+    for (const p of spots) {
+      const d = Math.hypot(p.x - x, p.y - y)
+      if (d < p.r) v += (1 - d / p.r) * p.k
+      if (v >= 1) return 1
+    }
+    return clamp(v, 0, 1)
+  }
+  const addSpot = (x, y, r, k) => {
+    spots.push({ x, y, r, k })
+    if (spots.length > 900) spots.splice(0, spots.length - 900)
+  }
+  // light a level starts with (sunlit patches in a grey world): `level.light [{ x, y, r }]`
+  for (const l of level.light ?? []) addSpot(l.x, l.y, l.r ?? 150, l.k ?? 1)
+
+  // a level opts in with `colourEnergy: true`; without it energy stays full (the engine's own tests)
+  function stepVigor() {
+    if (!level.colourEnergy) return
+    const target = colourAt(centerX(player), player.y + player.h / 2)
+    vigor = approach(vigor, target, (target > vigor ? 1.6 : 0.5) * STEP)
+    const run = 0.7 + 0.3 * vigor
+    const jump = 0.81 + 0.19 * vigor
+    T.jumpVelocity = BASE.jumpVelocity * jump
+    T.hopSpeed = BASE.hopSpeed * run
+    T.airSpeed = BASE.airSpeed * run
+    fullJumpHeight = (T.jumpVelocity * T.jumpVelocity) / (2 * T.gravity)
+  }
 
   const player = {
     x: level.spawn.x,
@@ -798,6 +836,13 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
     pullGrabbed()
     const ground = movePlayerY(player.vy * STEP)
     player.onGround = Boolean(ground)
+    // the first time it stands on a piece it moved with the crane
+    const piece = ground?.o
+    if (piece && crane?.operate && heavy(piece) && !piece.usedOnce && (piece.x !== piece.home.x || piece.y !== piece.home.y)) {
+      piece.usedOnce = true
+      emit('used', centerX(player), feet(), { id: 'piece' })
+      charge('used')
+    }
     // drawn paths: land on them from above and follow their slope (a little higher each step at most)
     if (!player.onGround && player.vy >= 0 && paths.length) {
       const f = feet()
@@ -806,6 +851,12 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
         player.y = y - player.h
         player.vy = 0
         player.onGround = true
+        // the first time the figure stands on a path it drew: a creative moment
+        if (surfacePath && !surfacePath.used) {
+          surfacePath.used = true
+          emit('used', centerX(player), feet(), { id: 'path' })
+          charge('used')
+        }
       }
     }
 
@@ -1351,6 +1402,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
     flower.painted = true
     state.energy = flowers.filter((f) => f.painted).length / flowers.length
     emit('paint', flower.x + flower.w / 2, flower.y + flower.h / 2, { id: flower.id })
+    addSpot(flower.x + flower.w / 2, flower.y + flower.h / 2, 190, 1)
     charge('paint')
   }
 
@@ -1371,6 +1423,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
         daubClock = 0.04
         emit('daub', cursor.x, cursor.y, { r: state.palette.index })
         if (hutBox && inside(cursor.x, cursor.y, hutBox)) hutPaint++
+        addSpot(cursor.x, cursor.y, 120, 0.09)
       }
       return
     }
@@ -1419,9 +1472,12 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
     }
   }
 
-  // the highest drawn-path surface at x between y top and y bottom, or null
+  // the highest drawn-path surface at x between y top and y bottom, or null (`surfacePath` is the
+  // path it belongs to)
+  let surfacePath = null
   function pathSurface(x, top, bottom) {
     let best = null
+    surfacePath = null
     for (const p of paths) {
       const pts = p.points
       for (let i = 1; i < pts.length; i++) {
@@ -1431,7 +1487,10 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
         const hi = Math.max(a.x, b.x)
         if (x < lo || x > hi || hi - lo < 0.01) continue
         const y = a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x)
-        if (y >= top && y <= bottom && (best === null || y < best)) best = y
+        if (y >= top && y <= bottom && (best === null || y < best)) {
+          best = y
+          surfacePath = p
+        }
       }
     }
     return best
@@ -1712,6 +1771,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
       else camera.shake = director.shake.strength * (1 - k)
     }
     state.locked = director.lock
+    state.vigor = vigor
     state.paths = paths.map((p) => ({ color: p.color, points: p.points }))
     if (state.mode !== 'creative') pen.active = false
     state.pen = pathMode === 'ability' ? { active: pen.active, ready: penReady(), cooldown: Math.max(0, pen.readyAt - state.time), total: T.pathCooldown } : null
@@ -1858,6 +1918,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
       if (atDoor || (tapped && near) || hutPaint >= HUT_STROKES) enterHut()
     }
     const free = state.mode === 'play' && !director.lock && player.visible
+    stepVigor()
     if (free && edges.power) usePower()
     stepPowers()
     stepPlayer(free ? input : idle, free && edges.jump)

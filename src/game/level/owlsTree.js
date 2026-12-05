@@ -38,6 +38,13 @@ export const owlsTree = {
     branch(24, 14, 14),
   ],
   bodies: [],
+  colourEnergy: true,
+  // morning sun on the tree: the lower branches and every other one higher up are lit (energy there
+  // is full); the stretches between are grey and want a little paint
+  light: [
+    ...[1, 2, 3, 4, 5, 6, 8, 10, 12, 14].map((k) => ({ x: [9, 14, 19, 24, 19, 14, 19, 24, 19, 14, 9, 14, 19, 24][k - 1] * G + 2 * G, y: GROUND - k * RISE - 20, r: 170 })),
+    { x: DOOR.x, y: GROUND - 40, r: 260 },
+  ],
   flowers: [],
   palette: ['#e4572e', '#f2c14e', '#4f9d69', '#3d7ea6', '#a05cc5'],
   door: DOOR,
@@ -63,7 +70,8 @@ export const owlsTree = {
       at: 6,
       until: 36,
       done: { reach: { x: 25 * G, y: TOP - 2 * G, w: 5 * G, h: 2 * G } },
-      script: [{ t: 0.4, bubble: { who: 'hint', text: 'Jump up through the branches.', for: 5 } }],
+      // painting is open on the climb: the grey stretches between the sunlit branches want colour
+      script: [{ t: 0, creative: true }, { t: 0.4, bubble: { who: 'hint', text: 'Jump up through the branches.\nToo grey? Paint around you.', for: 6 } }],
     },
     {
       id: 'owl',

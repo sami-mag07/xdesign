@@ -194,6 +194,51 @@
   color: rgba(255, 248, 232, 0.85);
 }
 
+/* level 1 explains the buttons: a faint word above each */
+.tp-explain [data-hint] {
+  position: relative;
+}
+.tp-explain [data-hint]::after {
+  content: attr(data-hint);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  pointer-events: none;
+  font: 600 10px/1 'Nunito', system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 248, 232, 0.62);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.tp-explain .tp-home[data-hint]::after {
+  bottom: auto;
+  top: calc(100% + 5px);
+}
+.tp-explain .tp-pots[data-hint]::after {
+  bottom: calc(100% + 8px);
+}
+
+/* a control that can't be used right now stays where it is, dimmed */
+.tp-btn.is-off,
+.tp-dpad.is-off {
+  opacity: 0.32;
+  pointer-events: none;
+}
+.tp-brush.is-quiet {
+  animation: none;
+}
+/* the power button while it charges: a ring that fills up with the meter */
+.tp-power.is-charging.is-off {
+  opacity: 0.8;
+}
+.tp-power.is-charging {
+  animation: none;
+  color: rgba(255, 226, 122, 0.7);
+  background: conic-gradient(rgba(246, 185, 59, 0.38) var(--charge, 0deg), rgba(255, 248, 232, 0.06) 0);
+}
+
 /* the menu's Play: a glass pill */
 .tp-play {
   width: auto;

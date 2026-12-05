@@ -490,7 +490,26 @@ function createScene(level) {
   let hutDoneAt = -10
   const onHut = (x, y) =>
     hutBox && x > hutBox.x - 12 && x < hutBox.x + HUT_BOX.w + 12 && y > hutBox.base - HUT_BOX.h - 70 && y < hutBox.base + 6
+  // Painting the surroundings leaves a soft wash of the brush's colour on them (a tint layer the size
+  // of the world, drawn over the scenery with soft-light), so a painted place shows what it was
+  // painted with.
+  let tint = null
+  function tintAt(x, y, colour) {
+    if (!tint) {
+      tint = makeCanvas(worldW, worldH)
+      tint.ctx = tint.getContext('2d')
+    }
+    const t = tint.ctx
+    const g = t.createRadialGradient(x, y, 0, x, y, 54)
+    g.addColorStop(0, css(colour, 0.42))
+    g.addColorStop(1, css(colour, 0))
+    t.fillStyle = g
+    t.fillRect(x - 54, y - 54, 108, 108)
+  }
+
   function daub(event, state) {
+    const colour = toneOf(state.palette?.colors?.[event.r ?? 0], PAL.coral)
+    tintAt(event.x, event.y, colour)
     mask.grow({ x: event.x, y: event.y, r: 30, time: 0.25 })
     if (cover !== 'full') cover = 'mixed'
     if (!onHut(event.x, event.y) || hutDoneAt >= 0) return
@@ -1042,6 +1061,17 @@ function createScene(level) {
     const reach = figureReach(player.character)
     const squash = clamp(player.squash ?? 1, 0.5, 1.5)
     const aim = cursor ? Math.atan2(cursor.y - (feet - 15 * squash), cursor.x - (px + facing * reach)) - Math.PI / 2 : facing * -1.1
+    if (tint) {
+      ctx.save()
+      ctx.globalCompositeOperation = 'overlay'
+      // the source rectangle stays inside the tint layer (Safari draws nothing otherwise)
+      const sx = clamp(Math.floor(camX), 0, worldW - 1)
+      const sy = clamp(Math.floor(camY), 0, worldH - 1)
+      const sw = Math.min(VIEW_W + 2, worldW - sx)
+      const sh = Math.min(VIEW_H + 2, worldH - sy)
+      if (sw > 0 && sh > 0) ctx.drawImage(tint, sx, sy, sw, sh, sx, sy, sw, sh)
+      ctx.restore()
+    }
     drawPathField(ctx, state)
     if (shown && state.power?.active === 'sling') {
       // Bubble Sling: a trail of little speech bubbles behind the figure

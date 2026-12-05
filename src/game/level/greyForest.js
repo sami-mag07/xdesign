@@ -30,6 +30,8 @@ export const greyForest = {
   width: WIDTH * G,
   height: 486,
   spawn: { x: SPAWN, y: FLOOR - 30 },
+  // energy is the colour around the figure: in grey it walks slower and jumps lower
+  colourEnergy: true,
   solids: [
     ground(0, 52),
     ground(54, GAP.from),

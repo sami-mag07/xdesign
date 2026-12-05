@@ -29,6 +29,7 @@ export const owlsStorm = {
   width: WIDTH * G,
   height: 486,
   color: 0,
+  colourEnergy: true,
   spawn: { x: 4 * G, y: FLOOR - 30 },
   solids: [ground(0, RIVER.from), ground(RIVER.to, WALL.from), cell(WALL.from, WALL.top, WIDTH - WALL.from, 16 - WALL.top), ledge(18, 21)],
   bodies: [beam('plankA', 26, 4), cloud('cloudA', 33, 5), block('blockA', 52), block('blockB', 56), block('blockC', 60)],

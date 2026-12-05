@@ -48,7 +48,7 @@ function Icon({ name }) {
 
 // A button that holds its key while the finger is on it (several can be held at once: walk and
 // jump). It lets go when the finger lifts or slides off, and when the button disappears.
-function Hold({ game, code, icon, label, className = '' }) {
+function Hold({ game, code, icon, label, className = '', hint, off = false }) {
   const [on, setOn] = useState(false)
   const held = useRef(false)
   const set = (next) => {
@@ -58,11 +58,17 @@ function Hold({ game, code, icon, label, className = '' }) {
     game.press(code, next)
   }
   useEffect(() => () => held.current && game.press(code, false), [game, code])
+  useEffect(() => {
+    if (off && held.current) set(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [off])
   return (
     <button
       type="button"
       aria-label={label}
-      className={`tp-btn ${className} ${on ? 'is-down' : ''}`}
+      data-hint={hint}
+      aria-disabled={off}
+      className={`tp-btn ${className} ${on ? 'is-down' : ''} ${off ? 'is-off' : ''}`}
       onPointerDown={(e) => {
         e.preventDefault()
         set(true)
@@ -86,7 +92,7 @@ function Hold({ game, code, icon, label, className = '' }) {
 // The two walk buttons as one pad, the way virtual d-pads work: the finger can slide from one
 // arrow to the other without lifting and the direction follows it at once. The side is picked by
 // the finger's position against the middle of the pad; lifting (or the pad going away) lets go.
-function DPad({ game }) {
+function DPad({ game, off = false }) {
   const [side, setSide] = useState(null)
   const held = useRef(null)
   const finger = useRef(null)
@@ -98,6 +104,10 @@ function DPad({ game }) {
     setSide(next)
   }
   useEffect(() => () => held.current && game.press(held.current, false), [game])
+  useEffect(() => {
+    if (off && held.current) go(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [off])
   const pick = (e) => {
     const r = e.currentTarget.getBoundingClientRect()
     return e.clientX < r.left + r.width / 2 ? 'ArrowLeft' : 'ArrowRight'
@@ -109,7 +119,8 @@ function DPad({ game }) {
   }
   return (
     <div
-      className="tp-dpad"
+      className={`tp-dpad ${off ? 'is-off' : ''}`}
+      data-hint="walk"
       onPointerDown={(e) => {
         e.preventDefault()
         finger.current = e.pointerId
@@ -137,15 +148,19 @@ function DPad({ game }) {
 }
 
 // A button that taps its key once (down, then up a moment later, so the game sees the edge).
-function Tap({ game, code, icon, label, className = '', children }) {
+function Tap({ game, code, icon, label, className = '', children, hint, off = false, style }) {
   const [on, setOn] = useState(false)
   return (
     <button
       type="button"
       aria-label={label}
-      className={`tp-btn ${className} ${on ? 'is-down' : ''}`}
+      data-hint={hint}
+      aria-disabled={off}
+      className={`tp-btn ${className} ${on ? 'is-down' : ''} ${off ? 'is-off' : ''}`}
+      style={style}
       onPointerDown={(e) => {
         e.preventDefault()
+        if (off) return
         setOn(true)
         game.press(code, true)
         setTimeout(() => game.press(code, false), 90)
@@ -171,6 +186,7 @@ function PenButton({ game, pen }) {
       type="button"
       aria-label={pen.ready ? 'Ramp pen' : `Ramp pen, ready in ${left} seconds`}
       aria-pressed={pen.active}
+      data-hint="ramp pen"
       className={`tp-btn tp-pen ${pen.active ? 'is-on' : ''} ${pen.ready ? '' : 'is-cooling'}`}
       style={{ '--cool': `${share * 360}deg` }}
       onPointerDown={(e) => {
@@ -190,7 +206,7 @@ const BLOB = 'M24 4 C35 4 44 11 44 22 C44 33 37 44 25 44 C13 44 4 36 4 25 C4 13 
 
 function Pots({ game, palette }) {
   return (
-    <div className="tp-pots" role="radiogroup" aria-label="Colours">
+    <div className="tp-pots" role="radiogroup" aria-label="Colours" data-hint="colours">
       {palette.colors.map((color, i) => (
         <button
           key={i}
@@ -218,17 +234,25 @@ function Pots({ game, palette }) {
 }
 
 // what to show; a string so the controls only re-render when it changes
+// What the controls show. They never disappear while the game runs: walk, jump, brush and power
+// stay where they are and only dim while they can't be used (a story moment, no painting here, the
+// power not charged yet). Paint mode swaps the right side for the colours, the ramp pen and Done.
+// The result is a string so the controls re-render only when something changes.
 function pick(view) {
   if (!view) return 'none'
   if (view.menu) return 'menu'
-  if (view.finished) return 'none'
+  if (view.reel) return 'reel'
+  const flags = [
+    view.locked ? 'L' : '',
+    view.canPaint ? 'P' : '',
+    view.powerReady ? 'R' : '',
+    view.hasPower ? `c${Math.floor((view.powerCharge ?? 0) * 10)}` : '',
+  ].join('')
   if (view.mode === 'creative') {
     const pen = view.pen ? `:pen${view.pen.active ? 1 : 0}${view.pen.ready ? 1 : 0}${Math.ceil(view.pen.cooldown)}` : ''
-    return `paint:${view.palette?.index ?? 0}:${view.palette?.colors?.join(',') ?? ''}${pen}`
+    return `paint:${flags}:${view.palette?.index ?? 0}:${view.palette?.colors?.join(',') ?? ''}${pen}`
   }
-  // the story can hold the figure still and still ask for painting (the "out of energy" beat)
-  if (view.locked) return view.canPaint ? 'still:brush' : 'cutscene'
-  return (view.canPaint ? 'play:brush' : 'play') + (view.powerReady ? ':power' : '')
+  return `play:${flags}`
 }
 
 export default function TouchPad({ game, visible, onHome }) {
@@ -250,18 +274,20 @@ export default function TouchPad({ game, visible, onHome }) {
   const show = visible && game
   const kind = show ? key.split(':')[0] : 'none'
   const palette = view.current?.palette
+  const v = view.current ?? {}
 
   return (
-    <div className={`touchpad ${show ? 'is-on' : ''}`}>
+    // level 1 explains its buttons: a faint word over each one
+    <div className={`touchpad ${show ? 'is-on' : ''} ${view.current?.level === 0 ? 'tp-explain' : ''}`}>
       {onHome && (
-        <button type="button" className="tp-btn tp-home" aria-label="Back to the room" onPointerDown={(e) => (e.preventDefault(), onHome())}>
+        <button type="button" className="tp-btn tp-home" aria-label="Back to the room" data-hint="room" onPointerDown={(e) => (e.preventDefault(), onHome())}>
           <Icon name="home" />
         </button>
       )}
 
-      {show && (kind === 'menu' || kind === 'play') && (
+      {show && kind !== 'none' && (
         <div className="tp-cluster tp-left" key="walk">
-          <DPad game={game} />
+          <DPad game={game} off={kind === 'reel' || (kind === 'play' && v.locked)} />
         </div>
       )}
 
@@ -273,20 +299,31 @@ export default function TouchPad({ game, visible, onHome }) {
         </div>
       )}
 
-      {show && (kind === 'play' || kind === 'still') && (
+      {show && (kind === 'play' || kind === 'reel') && (
         <div className="tp-cluster tp-right" key="play">
-          {key.includes(':brush') && <Tap game={game} code="KeyV" icon="brush" label="Paint" className="tp-brush" />}
-          {kind === 'play' && view.current?.powerReady && <Tap game={game} code="KeyF" icon="power" label="Superpower" className="tp-power" />}
+          <Tap game={game} code="KeyV" icon="brush" label="Paint" className={`tp-brush ${v.canPaint && !v.locked ? '' : 'is-quiet'}`} hint="paint" off={kind === 'reel' || !v.canPaint} />
+          {v.hasPower && (
+            <Tap
+              game={game}
+              code="KeyF"
+              icon="power"
+              label={v.powerReady ? 'Superpower' : 'Superpower, charging'}
+              className={`tp-power ${v.powerReady ? '' : 'is-charging'}`}
+              hint="superpower"
+              off={kind === 'reel' || !v.powerReady || v.locked}
+              style={{ '--charge': `${Math.min(1, v.powerCharge ?? 0) * 360}deg` }}
+            />
+          )}
           {/* ArrowUp is both jump and "up", so the same button also walks in through the hut door */}
-          {kind === 'play' && <Hold game={game} code="ArrowUp" icon="jump" label="Jump" className="tp-jump" />}
+          <Hold game={game} code="ArrowUp" icon="jump" label="Jump" className="tp-jump" hint="jump" off={kind === 'reel' || v.locked} />
         </div>
       )}
 
       {show && kind === 'paint' && palette && (
         <div className="tp-cluster tp-right tp-paint" key="paint">
           <Pots game={game} palette={palette} />
-          {view.current?.pen && <PenButton game={game} pen={view.current.pen} />}
-          <Tap game={game} code="Escape" icon="done" label="Done painting" className="tp-done" />
+          {v.pen && <PenButton game={game} pen={v.pen} />}
+          <Tap game={game} code="Escape" icon="done" label="Done painting" className="tp-done" hint="done" />
         </div>
       )}
     </div>

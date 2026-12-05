@@ -118,7 +118,8 @@ function drawHint(ctx, state) {
   const pulse = 0.5 + 0.5 * Math.sin(state.time * 2.5)
   const lines = value.toUpperCase().split('\n')
   lines.forEach((label, i) => {
-    const y = H - 30 - (lines.length - 1 - i) * 16
+    // on touch screens the buttons sit along the bottom, so the hint goes above them
+    const y = (touch ? H - 96 : H - 30) - (lines.length - 1 - i) * 16
     ctx.globalAlpha = 0.6
     text(ctx, label, W / 2 + 2, y + 2, 10, INK)
     ctx.globalAlpha = 0.7 + 0.3 * pulse
@@ -219,16 +220,23 @@ function drawPower(ctx, state) {
   if (ready) text(ctx, `${POWER_NAMES[p.id] ?? 'POWER'} READY`, x + 66, y + 20, 7, GOLD)
 }
 
+// Energy is the colour around the figure (state.vigor): full in colour, low in grey.
 function drawEnergy(ctx, state) {
-  if (!state.palette?.visible || state.energy == null) return
+  const vigor = state.vigor ?? state.energy
+  if (vigor == null || (!state.palette?.visible && vigor >= 0.99)) return
   text(ctx, 'ENERGY', 18, 22, 8, PAPER, 'left')
+  if (vigor < 0.6 && state.mode !== 'creative') {
+    ctx.globalAlpha = 0.6 + 0.4 * Math.sin(state.time * 3)
+    text(ctx, 'PAINT AROUND YOU', 186, 22, 7, GOLD, 'left')
+    ctx.globalAlpha = 1
+  }
   ctx.fillStyle = INK
   ctx.globalAlpha = 0.55
   ctx.beginPath()
   ctx.roundRect(82, 16, 96, 12, 6)
   ctx.fill()
   ctx.globalAlpha = 1
-  const fill = Math.max(0, Math.min(1, state.energy))
+  const fill = Math.max(0, Math.min(1, vigor))
   if (fill > 0) {
     ctx.fillStyle = fill >= 1 ? MINT : GOLD
     ctx.beginPath()

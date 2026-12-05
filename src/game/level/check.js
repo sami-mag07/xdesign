@@ -421,6 +421,30 @@ function play(index, character, options = {}) {
   let failure = ''
   const startLevel = state.level ?? 0
   let clock = 0
+  // Like a kid, the bot paints when the grey holds it back: stuck for a while, low on energy and
+  // allowed to paint, it opens paint mode, paints around the figure for a moment and goes on.
+  let still = 0
+  let lastX = state.player.x
+  let lastY = state.player.y
+  let painting = null
+  const paintKeys = () => {
+    painting.t += DT
+    if (painting.phase === 'open') {
+      if (state.mode === 'creative') Object.assign(painting, { phase: 'paint', t: 0 })
+      return painting.t % 0.4 < 0.03 ? 'V' : ''
+    }
+    if (painting.phase === 'paint') {
+      if (painting.t > 1.4) Object.assign(painting, { phase: 'close', t: 0 })
+      const k = Math.floor(painting.t * 5) % 4
+      return 'A' + ['R', 'D', 'L', 'U'][k]
+    }
+    if (state.mode === 'play' || painting.t > 3) {
+      painting = null
+      still = 0
+      return ''
+    }
+    return painting.t % 0.4 < 0.03 ? 'V' : ''
+  }
   while (stepIndex < steps.length) {
     const step = steps[stepIndex]
     if (step.until(state, phaseTime, seen)) {
@@ -434,7 +458,21 @@ function play(index, character, options = {}) {
       if (state.drawing?.guide) failure += `, ${state.drawing.guide} drawn ${fmt((state.drawing.coverage ?? 0) * 100, 0)}%, area ${fmt(state.drawing.x, 0)},${fmt(state.drawing.y, 0)} ${fmt(state.drawing.w, 0)}x${fmt(state.drawing.h, 0)}, mode ${state.mode}`
       break
     }
-    engine.update(DT, toInput(step.keys(state, phaseTime)))
+    if (!painting) {
+      // progress is where the figure stands: further along, or higher up (jumps don't count)
+      const p = state.player
+      const moved = p.onGround && (lastY - p.y > 24 || (Math.abs(p.y - lastY) < 4 && Math.abs(p.x - lastX) > 150))
+      if (moved || state.mode !== 'play' || state.locked) {
+        still = 0
+        lastX = state.player.x
+        lastY = state.player.y
+      } else still += DT
+      if (still > 2.5 && (state.vigor ?? 1) < 0.95 && state.canPaint) {
+        painting = { phase: 'open', t: 0 }
+        counts.botPaint = (counts.botPaint ?? 0) + 1
+      }
+    }
+    engine.update(DT, toInput(painting ? paintKeys() : step.keys(state, phaseTime)))
     phaseTime += DT
     clock += DT
     for (const e of state.events) {
@@ -480,6 +518,7 @@ function report(index) {
     if (result.failure) console.log(`           ${result.failure}`)
     const extras = []
     if (result.counts.respawn) extras.push(`${result.counts.respawn} falls, each one came back`)
+    if (result.counts.botPaint) extras.push(`painted ${result.counts.botPaint} times to get its energy back`)
     if (result.night.length) {
       const known = result.night.filter((n) => typeof n === 'number')
       extras.push(known.length ? `night from ${fmt(known[0], 2)} to ${fmt(known[known.length - 1], 2)} during the run` : 'engine does not report night yet')

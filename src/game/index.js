@@ -2,6 +2,7 @@ import { createEngine } from './engine/index.js'
 import { testLevel } from './engine/testLevel.js'
 import { characters } from './characters.js'
 import voices from './sound/voices.json'
+import { createMoments } from './moments.js'
 
 export const SCREEN = { width: 640, height: 486 }
 
@@ -83,6 +84,17 @@ export function mountGame(container, options = {}) {
   const levels = all.slice(from)
   const level = levels[0]
   const renderer = artModule?.createRenderer?.({ level, levels })
+  // best moments: clips of creative things that worked, replayed at the end of each level and in
+  // the outro after the last one (moments.js)
+  const moments = createMoments({ width: SCREEN.width, height: SCREEN.height, drawCharacter: artModule?.drawCharacter, levelNames: all.map((l) => l.name) })
+  let lastLevel = 0
+  let outroDone = false
+  const restart = () => {
+    engine = null
+    lastLevel = 0
+    outroDone = false
+    menu.time = 0
+  }
   const menu = { characters, index: 0, time: 0, level: { number: from + 1, name: level.name ?? '' } }
   let engine = null
   const start = () => {
@@ -114,6 +126,10 @@ export function mountGame(container, options = {}) {
   const move = (e) => (pointer = { ...point(e), down: pointer?.down ?? false })
   const press = (e) => pressAt(point(e))
   const pressAt = (at) => {
+    if (moments.active) {
+      if (moments.skip() === 'again') restart()
+      return
+    }
     pointer = { ...at, down: true }
     heard = true
     sound?.setMuted(false)
@@ -138,6 +154,10 @@ export function mountGame(container, options = {}) {
   const down = (e) => {
     if (!GAME_KEYS.has(e.code)) return
     e.preventDefault()
+    if (moments.active && !e.repeat && (KEYS.start.includes(e.code) || e.code === 'Space')) {
+      if (moments.skip() === 'again') restart()
+      return
+    }
     if (!engine && !e.repeat) {
       const n = characters.length
       if (KEYS.left.includes(e.code)) menu.index = (menu.index + n - 1) % n
@@ -173,6 +193,9 @@ export function mountGame(container, options = {}) {
     } else if (!engine) {
       menu.time += dt
       uiModule.drawMenu(ctx, menu)
+    } else if (moments.active) {
+      // a reel or the outro plays; the game waits
+      moments.draw(ctx, Math.min(dt, 0.1), now / 1000)
     } else {
       engine.update(dt, {
         left: pressed('left'),
@@ -194,6 +217,17 @@ export function mountGame(container, options = {}) {
       if (renderer) renderer.draw(ctx, state)
       else drawDebug(ctx, state, level)
       uiModule?.drawHud?.(ctx, state)
+      const here = from + (state.level ?? 0)
+      moments.notice(state.events, state, here)
+      moments.capture(canvas, Math.min(dt, 0.1), state)
+      if ((state.level ?? 0) !== lastLevel) {
+        moments.levelEnded(from + lastLevel)
+        lastLevel = state.level ?? 0
+      }
+      if (state.finished && !outroDone) {
+        outroDone = true
+        moments.finale()
+      }
       sound?.handle(state.events)
       speak(state.bubble)
     }
@@ -218,16 +252,20 @@ export function mountGame(container, options = {}) {
     },
     // what the touch controls need to know to show the right buttons
     view() {
-      if (!engine) return { menu: true }
+      if (moments.active) return { menu: false, reel: true, level: from + lastLevel }
+      if (!engine) return { menu: true, level: from }
       const { state } = engine
       return {
         menu: false,
+        level: from + (state.level ?? 0),
         mode: state.mode,
         locked: Boolean(state.locked) || !state.player?.visible,
         finished: Boolean(state.finished),
         palette: state.palette?.visible ? state.palette : null,
         canPaint: Boolean(state.canPaint),
         powerReady: Boolean(state.power?.ready),
+        hasPower: Boolean(state.power?.id),
+        powerCharge: state.power?.charge ?? 0,
         pen: state.pen,
       }
     },
