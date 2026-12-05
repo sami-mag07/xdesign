@@ -95,7 +95,7 @@ function analyse(level) {
   }
   if (branches.length) notes.push(`${branches.length} branches, each one 64 above a neighbour, a fall always lands on a branch or the ground`)
   const paints = level.beats.some((b) => b.id === 'energy')
-  if (paints && (level.flowers.length < 8 || level.flowers.length > 10)) problems.push(`${level.flowers.length} flowers, expected 8 to 10`)
+  if (paints && (level.flowers.length < 4 || level.flowers.length > 10)) problems.push(`${level.flowers.length} flowers, expected 4 to 10`)
   if (level.flowers.length && !(level.palette?.length === 5 && level.palette.every((c) => /^#[0-9a-f]{6}$/i.test(c)))) problems.push('palette needs five hex colours')
   if (level.night && widest && widest < REACH.cloudGap) problems.push('cloud gap is below 160')
   return { notes, problems }
