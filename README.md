@@ -52,7 +52,7 @@ The TV can run a game instead of the show. The game draws on a canvas of 640 by 
 - `http://localhost:5173/tv.html` is the TV emulator: only the screen, with the same scanlines and glass as in the room, and a switch to turn the CRT look off. It reloads the game when a file under `src/game/` changes.
 - `http://localhost:5173/?channel=game` shows the same game on the TV in the room. With `?debug` the Game channel is key 5.
 
-The contract is one function in `src/game/index.js`: `mountGame(container)` puts the canvas into the container, starts the loop and returns `{ destroy }`. `SCREEN` holds the canvas size. The emulator and the room both call it and know nothing else about the game. Input is keyboard only, the screen in the room takes no pointer events.
+The contract is one function in `src/game/index.js`: `mountGame(container)` puts the canvas into the container, starts the loop and returns `{ destroy }`. It takes optional `{ levels, character, menu }`: a list of levels to play instead of the built-in ones, a character id, and `menu: false` to skip the menu. That is how a level editor play-tests a level. `SCREEN` holds the canvas size. The emulator and the room both call it and know nothing else about the game. Input is keyboard only, the screen in the room takes no pointer events.
 
 The character and the world are our own. Other games are a reference for pacing and mechanics, not a source for characters, art or levels.
 

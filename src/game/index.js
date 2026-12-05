@@ -58,7 +58,7 @@ function drawDebug(ctx, state, level) {
   ctx.fillText(`${state.beat ?? state.phase}  no renderer yet`, 12, 20)
 }
 
-export function mountGame(container) {
+export function mountGame(container, options = {}) {
   const canvas = document.createElement('canvas')
   canvas.width = SCREEN.width
   canvas.height = SCREEN.height
@@ -68,7 +68,7 @@ export function mountGame(container) {
 
   const params = new URLSearchParams(window.location.search)
   const lookOnly = params.has('look') && lookModule?.drawLookTest
-  const levels = params.has('testlevel') || !levelModule?.levels ? [testLevel] : levelModule.levels
+  const levels = options.levels ?? (params.has('testlevel') || !levelModule?.levels ? [testLevel] : levelModule.levels)
   const level = levels[0]
   const renderer = artModule?.createRenderer?.({ level, levels })
   const menu = { characters, index: 0, time: 0 }
@@ -76,7 +76,8 @@ export function mountGame(container) {
   const start = () => {
     engine = createEngine({ level, levels, character: characters[menu.index] })
   }
-  if (!uiModule?.drawMenu || params.has('nomenu')) start()
+  if (options.character) menu.index = Math.max(0, characters.findIndex((c) => c.id === options.character))
+  if (!uiModule?.drawMenu || params.has('nomenu') || options.menu === false) start()
 
   let spoken = null
   let voice = null
