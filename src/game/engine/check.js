@@ -357,6 +357,27 @@ function crateMetrics() {
   }
 }
 
+function respawnChecks() {
+  const level = makeLevel({ floor: false, spawnX: 300, solids: [{ x: 0, y: FLOOR, w: 600, h: 96 }, { x: 900, y: FLOOR, w: WIDTH - 900, h: 96 }] })
+  const d = driver(level)
+  let landedAt = null
+  for (let i = 0; i < 60 * 9; i++) {
+    d.tick('R')
+    if (landedAt === null && d.count('respawn') === 1) landedAt = d.state.player.x
+  }
+  const held = d.count('respawn')
+  d.tick('', null, 10)
+  d.tick('R', null, 120)
+  check('respawn: the figure comes back at least 48 px from the edge', landedAt !== null && landedAt + PLAYER_W <= 600 - 48 + 0.5 && landedAt > 400, `back at x ${fmt(landedAt ?? 0)}`)
+  check('respawn: a key that is still held does not walk it straight back in, it waits a second', held >= 2 && held <= 4 && d.count('respawn') >= held, `${held} falls in 9 s with right held`)
+  const tapper = driver(level)
+  tapper.until((s) => tapper.count('respawn') === 1, 'R', 8)
+  tapper.tick('', null, 4)
+  const x = tapper.state.player.x
+  tapper.tick('L', null, 20)
+  check('respawn: after letting go the figure moves at once', tapper.state.player.x < x - 15)
+}
+
 function hangChecks() {
   {
     const level = makeLevel({
@@ -2069,6 +2090,7 @@ function cameraFeelChecks() {
 movementMetrics()
 crateMetrics()
 hangChecks()
+respawnChecks()
 stepPuzzle()
 stackPuzzle()
 returnRule()

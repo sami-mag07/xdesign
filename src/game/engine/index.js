@@ -34,6 +34,8 @@ export const TUNING = {
   stepUp: 6,
   holeSnap: 3,
   returnDelay: 2,
+  safeMargin: 48,
+  respawnHold: 1,
   cursorSpeed: 260,
   cursorMargin: 6,
   flowerSize: 32,
@@ -365,6 +367,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   let grabbed = null
   let grabGap = 0
   let safe = { x: player.x, y: player.y }
+  let respawnHold = 0
 
   let carried = null
   let carryOffset = { x: 0, y: 0 }
@@ -594,8 +597,16 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     emit('hop', centerX(player), feet(), { r: 2 })
   }
 
+  function supportAt(x) {
+    const y = feet()
+    const holds = (s) => Math.abs(s.y - y) < 0.5 && x >= s.x && x <= s.x + s.w
+    return x < 0 || x > level.width || walls.some(holds) || ledges.some(holds)
+  }
+
   function stepPlayer(input, jumpPressed) {
-    const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0)
+    const pressed = (input.right ? 1 : 0) - (input.left ? 1 : 0)
+    if (respawnHold > 0) respawnHold = pressed ? respawnHold - STEP : 0
+    const dir = respawnHold > 0 ? 0 : pressed
     const wasOnGround = player.onGround
     const fallSpeed = player.vy
 
@@ -652,7 +663,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     const ground = movePlayerY(player.vy * STEP)
     player.onGround = Boolean(ground)
 
-    if (ground?.isSolid && player.x >= ground.o.x && player.x + player.w <= ground.o.x + ground.o.w) {
+    if (ground?.isSolid && supportAt(player.x - T.safeMargin) && supportAt(player.x + player.w + T.safeMargin)) {
       safe = { x: player.x, y: player.y }
     }
 
@@ -675,6 +686,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       player.vy = 0
       hopping = false
       grabbed = null
+      respawnHold = T.respawnHold
       emit('respawn', centerX(player), feet())
     }
 
@@ -1674,7 +1686,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     const sy = (player.y + player.h / 2 - (outY - h / 2)) / h
     const returning = !fixed && state.time - director.camChanged < T.cameraReturn
     if (returning && !creative) camera.mode = 'return'
-    const lost = !fixed && !creative && !returning && player.visible && (sx < 0.08 || sx > 0.92 || sy < 0.1 || sy > 0.9)
+    const lost = !fixed && !creative && !returning && player.visible && (sx < 0 || sx > 1 || sy < 0 || sy > 1)
     const limit = ((T.cameraMaxStep * (lost ? T.cameraCatchUp : 1)) / camera.zoom) * (STEP * 60)
     const dx = wantX - outX
     const dy = wantY - outY
