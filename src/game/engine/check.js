@@ -1576,9 +1576,9 @@ function hintChecks() {
     spawnX: 600,
     bodies: [
       { id: 'cloud', kind: 'cloud', x: 700, y: 250, w: 64, h: 24, movable: true },
-      { id: 'plank', kind: 'plank', x: 1500, y: FLOOR - 96, w: 32, h: 96, movable: true },
+      { id: 'plank', kind: 'plank', x: 1900, y: FLOOR - 96, w: 32, h: 96, movable: true },
     ],
-    flowers: [{ id: 'far', x: 2000, y: FLOOR - 32 }],
+    flowers: [{ id: 'far', x: 2360, y: FLOOR - 32 }],
     beats: [{ id: 'run', at: 0, until: Infinity, script: [{ t: 0, palette: true, creative: true }] }],
   })
   const d = driver(cloudOnly)
@@ -1591,9 +1591,9 @@ function hintChecks() {
   const holding = d.state.hint
   d.click(660, 330)
   d.tap('V')
-  d.until((s) => s.player.x > 1100, 'R', 12)
+  d.until((s) => s.player.x > 1250, 'R', 12)
   const none = d.state.hint
-  d.until((s) => s.player.x > 1300, pulse('R', 'RJ'), 12)
+  d.until((s) => s.player.x > 1700, 'R', 12)
   d.tick('', null, 30)
   d.tap('V')
   const plankBody = d.body('plank')
@@ -1602,8 +1602,21 @@ function hintChecks() {
   d.click(plankBody.x + 16, plankBody.y + 40)
   const plankHeld = d.state.hint
   const got = [offer, idle, holding, none, plankHint, plankHeld]
-  const expected = ['PRESS V TO CHANGE THE WORLD', 'CLICK A CLOUD AND MOVE IT   V = BACK', 'PUT IT WHERE YOU CAN JUMP ON IT   V = BACK', null, 'CLICK A PLANK AND MOVE IT   V = BACK', 'PUT IT OUT OF THE WAY   V = BACK']
-  check('hint: clouds are announced before and inside creative mode, nothing when nothing is near', got.every((h, i) => h === expected[i]), got.join(' | '))
+  const expected = ['PRESS V TO CHANGE THE WORLD', 'CLICK A CLOUD AND MOVE IT   V = BACK', 'PUT IT WHERE YOU CAN JUMP ON IT   V = BACK', 'PRESS V TO CHANGE THE WORLD', 'CLICK A PLANK AND MOVE IT   V = BACK', 'PUT IT OUT OF THE WAY   V = BACK']
+  check('hint: clouds and planks are announced before and inside creative mode', got.every((h, i) => h === expected[i]), got.join(' | '))
+  const empty = driver(makeLevel({ beats: [{ id: 'run', at: 0, until: 60, script: [{ t: 0, palette: true, creative: true }] }] }))
+  empty.tick('', null, 20)
+  const nothing = empty.state.hint
+  empty.tap('V')
+  check('hint: no offer when the level has nothing to paint or move', nothing === null && empty.state.hint === 'V = BACK', `${nothing} | ${empty.state.hint}`)
+
+  const once = driver(makeLevel({ bodies: [{ id: 'cloud', kind: 'cloud', x: 400, y: 250, w: 64, h: 24, movable: true }], beats: [{ id: 'run', at: 0, until: 60, script: [{ t: 0, palette: true, creative: true }, { t: 0.2, hint: { text: 'PRESS V AND MOVE THE CLOUDS', until: 'creative' } }] }] }))
+  once.tick('', null, 30)
+  const shown = once.state.hint
+  once.tap('V')
+  const inside = once.state.hint
+  once.tap('V')
+  check('hint: a script hint with until creative goes away the first time creative mode opens', shown === 'PRESS V AND MOVE THE CLOUDS' && inside === 'CLICK A CLOUD AND MOVE IT   V = BACK' && once.state.hint === 'PRESS V TO CHANGE THE WORLD', `${shown} | ${inside} | ${once.state.hint}`)
 
   const gift = driver(makeLevel({ beats: [{ id: 'owl', at: 0, until: 50, done: { gift: true }, script: [{ t: 0, palette: true, creative: true, drawing: { x: 250, y: 200, w: 200, h: 120 } }] }] }))
   gift.tick('', null, 20)

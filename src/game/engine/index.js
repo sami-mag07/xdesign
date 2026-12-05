@@ -825,6 +825,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       brushing = null
       cursor.visible = false
     } else {
+      if (director.hintUntil === 'creative') director.hint = null
       frameCreative()
       pointerLive = Boolean(pointerTarget)
       if (pointerLive) {
@@ -1136,7 +1137,10 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       director.creative = Boolean(step.creative)
       director.creativeZoom = step.creative?.zoom ?? T.creativeZoom
     }
-    if ('hint' in step) director.hint = step.hint ?? null
+    if ('hint' in step) {
+      director.hint = (typeof step.hint === 'string' ? step.hint : step.hint?.text) ?? null
+      director.hintUntil = step.hint?.until ?? null
+    }
     if ('visible' in step) player.visible = Boolean(step.visible)
     if (step.next && hasNext) state.next = true
     if (step.rise) emit('rise', bucketBox.x + bucketBox.w / 2, bucketBox.y, { r: step.rise.for ?? 1.5 })
@@ -1329,7 +1333,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       const flower = nearest(player, grey)
       const box = state.drawing.active ? gapBetween(player, state.drawing) : Infinity
       const closest = Math.min(body.distance, flower.distance, box)
-      if (closest > T.creativeFrameReach) return null
+      if (closest === Infinity) return null
       return flower.distance === closest ? HINTS.openPaint : HINTS.openChange
     }
     if (carried) return withBack(carried.kind === 'cloud' ? HINTS.place : HINTS.aside)
