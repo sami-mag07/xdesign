@@ -11,3 +11,5 @@ node_modules
 .capture/
 ios/build/
 ios/Imaginate/web/
+web-release/
+imaginate-web.zip
