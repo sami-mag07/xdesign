@@ -219,22 +219,70 @@ export function drawHud(ctx, state) {
   ctx.restore()
 }
 
+const MARQUEE = [GOLD, CORAL, MINT, '#6fa8ff', '#c98bff']
+
+function marquee(ctx, y, time, dir) {
+  const step = 20
+  const shift = Math.floor(time * 6)
+  for (let i = 0; i * step < W - 20; i++) {
+    const lit = (i + shift * dir + 1000) % 4 === 0
+    ctx.globalAlpha = lit ? 1 : 0.28
+    ctx.fillStyle = MARQUEE[(i + 1000) % MARQUEE.length]
+    ctx.fillRect(14 + i * step, y, 8, 8)
+  }
+  ctx.globalAlpha = 1
+}
+
+function title(ctx, value, y, size, time) {
+  ctx.font = `${size}px ${FONT}`
+  const widths = [...value].map((c) => ctx.measureText(c).width)
+  let x = W / 2 - widths.reduce((a, b) => a + b, 0) / 2
+  let n = 0
+  ;[...value].forEach((c, i) => {
+    const lift = Math.sin(time * 3 - i * 0.55) * 4
+    const cx = x + widths[i] / 2
+    if (c !== ' ') {
+      text(ctx, c, cx + 3, y + lift + 4, size, '#070d2c')
+      text(ctx, c, cx, y + lift, size, MARQUEE[n % MARQUEE.length])
+      n++
+    }
+    x += widths[i]
+  })
+}
+
 export function drawMenu(ctx, menu) {
   const who = menu.characters[menu.index]
+  const t = menu.time
   ctx.save()
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.fillStyle = NAVY
   ctx.fillRect(0, 0, W, H)
-  text(ctx, 'PAINT IT BACK', W / 2 + 3, 86 + 3, 30, CORAL)
-  text(ctx, 'PAINT IT BACK', W / 2, 86, 30, GOLD)
-  text(ctx, 'CHOOSE YOUR FIGURE', W / 2, 138, 9, MINT)
-  const bob = Math.sin(menu.time * 3) * 4
-  art.drawCharacter?.(ctx, who.id, W / 2, 300 + bob, 3.2, 'happy')
-  const nudge = Math.sin(menu.time * 5) * 4
-  text(ctx, '<', 190 - nudge, 262, 22, PAPER)
-  text(ctx, '>', W - 190 + nudge, 262, 22, PAPER)
-  text(ctx, who.name.toUpperCase(), W / 2, 348, 18, PAPER)
-  text(ctx, who.ability.toUpperCase(), W / 2, 376, 9, MINT)
-  if (Math.floor(menu.time * 1.6) % 2 === 0) text(ctx, 'PRESS ENTER TO START', W / 2, 438, 11, GOLD)
+  ctx.fillStyle = '#16245e'
+  for (let y = 0; y < H; y += 54) ctx.fillRect(0, y + ((t * 12) % 54), W, 2)
+  marquee(ctx, 16, t, 1)
+  marquee(ctx, H - 24, t, -1)
+  title(ctx, 'PAINT IT BACK', 82, 32, t)
+  text(ctx, 'LEVEL 1  THE GREY FOREST', W / 2, 126, 8, MINT)
+
+  const hop = Math.abs(Math.sin(t * 3.2))
+  const feet = 318
+  ctx.fillStyle = '#070d2c'
+  ctx.globalAlpha = 0.6
+  ctx.beginPath()
+  ctx.ellipse(W / 2, feet + 6, 58 - hop * 14, 9 - hop * 2, 0, 0, 7)
+  ctx.fill()
+  ctx.globalAlpha = 1
+  art.drawCharacter?.(ctx, who.id, W / 2, feet - hop * 16, 3.6, 'happy')
+
+  const nudge = Math.sin(t * 5) * 5
+  text(ctx, '<', 176 - nudge, 252, 26, GOLD)
+  text(ctx, '>', W - 176 + nudge, 252, 26, GOLD)
+  menu.characters.forEach((c, i) => {
+    ctx.fillStyle = i === menu.index ? GOLD : '#2c3d8a'
+    ctx.fillRect(W / 2 - (menu.characters.length * 16) / 2 + i * 16 + 3, 338, 10, 4)
+  })
+  text(ctx, who.name.toUpperCase(), W / 2, 366, 20, PAPER)
+  text(ctx, who.ability.toUpperCase(), W / 2, 394, 9, MINT)
+  if (Math.floor(t * 1.8) % 2 === 0) text(ctx, 'PRESS ENTER TO START', W / 2, 432, 12, GOLD)
   ctx.restore()
 }
