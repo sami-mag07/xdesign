@@ -156,6 +156,14 @@ In creative mode the arrow keys move the cursor at 260 pixels a second, a moving
 
 The crane: strokes are collected inside the drawing area. Once they add up to 400 pixels the engine asks `recognize(strokes)`, passed as `createEngine({ level, character, recognize })`. It may return a label or a promise of one, only `crane` calls the crane. Without it every drawing counts as a crane. The crane arrives, lifts every plank out over 2.5 seconds and leaves.
 
+Painting: a flower carries `progress` from 0 to 1 and `strokes: [{ color, points }]` with points relative to its top-left corner. The brush is 9 pixels wide in radius, a flower counts as painted at 60 percent coverage, one stroke through the middle is about enough. The renderer fills the rest once `painted` is true.
+
+Creative mode camera: on entering, the view frames the figure and the nearest thing to paint or move, zoom at most 1.3, and then stands still. It only pans while the cursor is in the outer 15 percent of the screen. With a mouse the cursor is exactly under the pointer. V or Escape always leave at once.
+
+The crane body has `color`, the palette colour most of the drawing was made in, and `hookX`, `hookY`. Every body has `angle` in radians. From the `crane` event the crane arrives, the hook lowers, jerks, and swings the planks out in an arc with a damped pendulum, 2.9 seconds in total.
+
+More level fields: `palette`, `night { from, to }`, `door { x, y, w, h }`, `perch`, solids with `oneWay: true`. More script steps: `next`, `visible`, `hint`, `creative` as true, false or `{ zoom }`, `rise { for }`, `burst { x, y }`, and `done` also takes `{ enter: true }` and `{ gift: true }`. More events: `color`, `stroke`, `enter`, `level`, `gift`, `rise`, `burst`.
+
 Characters, measured: Pip jumps 83 high and 120 wide. Boing with the double jump reaches 141 high and 200 wide. Brick pushes twice as fast and is the only one who can shove planks.
 
 Characters are listed in `src/game/characters.js`: `{ id, name, ability, tuning }`. The engine applies `tuning` on top of its own numbers, the renderer draws the figure by `id`.

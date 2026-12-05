@@ -632,8 +632,8 @@ function createScene(level) {
       const x = k * CLOSE_GAP + 900 + ((k * 577) % 500) - camX * DRIFT.close
       if (k < 0 || x < -460 || x > VIEW_W + 260) continue
       if (k % 2 === 0) {
-        fern(ctx, x, VIEW_H + 30 + frontY, 210, -0.3)
-        fern(ctx, x + 150, VIEW_H + 40 + frontY, 170, 0.34)
+        fern(ctx, x, VIEW_H + 70 + frontY, 170, -0.3)
+        fern(ctx, x + 130, VIEW_H + 76 + frontY, 140, 0.34)
       } else {
         leafBranch(ctx, x, -20 + (tall ? 0 : -camY), 420, 0.5)
       }

@@ -176,14 +176,14 @@ export function towerCrane(ctx, th, o) {
   fill(ctx, box(mastX + dir * 17 - (dir > 0 ? 0 : 20), jibY + 17, 20, 13, 3), th.ink(PAL.cream))
   const hookX = o.hookX ?? trolleyX
   const railY = jibY + (o.dip ?? 0) * (Math.abs(trolleyX - mastX) / reach)
-  fill(ctx, box(trolleyX - 14, railY + 5, 28, 12, 4), th.ink(PAL.coral))
+  fill(ctx, box(trolleyX - 14, railY + 5, 28, 12, 4), grey)
   stroke(ctx, ink, 2, c => {
     c.moveTo(trolleyX - 5, railY + 16)
     c.lineTo(hookX - 1, hookY - 14)
     c.moveTo(trolleyX + 5, railY + 16)
     c.lineTo(hookX + 1, hookY - 14)
   })
-  fill(ctx, box(hookX - 7, hookY - 16, 14, 10, 3), th.ink(PAL.coral))
+  fill(ctx, box(hookX - 7, hookY - 16, 14, 10, 3), grey)
   stroke(ctx, ink, 3, c => c.arc(hookX - 3, hookY - 2, 5, -0.6, Math.PI * 0.95))
 }
 
