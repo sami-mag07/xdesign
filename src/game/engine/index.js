@@ -29,6 +29,7 @@ export const TUNING = {
   grabReach: 6,
   stepUp: 6,
   holeSnap: 3,
+  returnDelay: 2,
   paintEvery: 0.12,
   paintRadius: 16,
   landRadius: 22,
@@ -51,6 +52,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 const approach = (v, target, amount) => (v < target ? Math.min(target, v + amount) : Math.max(target, v - amount))
 const ease = (t) => t * t * (3 - 2 * t)
 const mix = (a, b, k) => a + (b - a) * k
+const near = (a, b) => Math.abs(a - b) < 0.5
 
 const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
 
@@ -70,6 +72,7 @@ function sampleTrack(track, t) {
 export function createEngine({ level }) {
   const T = TUNING
   const solids = level.solids.map((s) => ({ x: s.x, y: s.y, w: s.w, h: s.h }))
+  const lost = (level.lost ?? []).map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h }))
   const intro = level.intro ?? {}
   const outro = level.outro ?? {}
   const introDuration = intro.duration ?? T.introDuration
@@ -105,6 +108,8 @@ export function createEngine({ level }) {
     pushedNow: false,
     mass: b.mass ?? 1,
     pushable: b.pushable ?? true,
+    returns: b.returns ?? false,
+    lostTime: 0,
     home: { x: b.x, y: b.y },
   }))
 
@@ -494,6 +499,30 @@ export function createEngine({ level }) {
     }
   }
 
+  function stepReturns() {
+    for (const body of bodies) {
+      if (!body.returns) continue
+      const cx = centerX(body)
+      const cy = body.y + body.h / 2
+      const inLost = lost.some((r) => cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h)
+      const resting = body.grounded && body.x === body.px && body.y === body.py && body !== grabbed
+      body.lostTime = inLost && resting ? body.lostTime + STEP : 0
+      if (body.lostTime < T.returnDelay) continue
+      const home = { x: body.home.x, y: body.home.y, w: body.w, h: body.h }
+      const ridden = near(feet(), body.y) && player.x < body.x + body.w && player.x + player.w > body.x
+      if (ridden || blockedAt(home, body) || overlap(home, player)) continue
+      body.x = home.x
+      body.y = home.y
+      body.px = body.x
+      body.py = body.y
+      body.vx = 0
+      body.vy = 0
+      body.grounded = false
+      body.lostTime = 0
+      emit('return', centerX(body), body.y + body.h, { id: body.id })
+    }
+  }
+
   function stepPots() {
     if (state.phase !== 'play') return
     for (const pot of pots) {
@@ -584,6 +613,7 @@ export function createEngine({ level }) {
     const controls = state.phase === 'intro' ? idle : input
     stepPlayer(controls, state.phase !== 'intro' && jumpPressed)
     stepBodies()
+    stepReturns()
     stepPots()
     stepStory()
     stepCamera()

@@ -12,7 +12,7 @@ const metric = (name, value, unit = '') => metrics.push({ name, value, unit })
 const check = (name, ok, detail = '') => results.push({ name, ok: Boolean(ok), detail })
 const fmt = (v, digits = 1) => (typeof v === 'number' ? v.toFixed(digits) : String(v))
 
-function makeLevel({ solids = [], bodies = [], pots = [], spawnX = 300, spawnY = FLOOR - PLAYER_H, floor = true, height = 486 }) {
+function makeLevel({ solids = [], bodies = [], pots = [], lost = [], spawnX = 300, spawnY = FLOOR - PLAYER_H, floor = true, height = 486 }) {
   return {
     width: WIDTH,
     height,
@@ -20,6 +20,7 @@ function makeLevel({ solids = [], bodies = [], pots = [], spawnX = 300, spawnY =
     solids: [...(floor ? [{ x: 0, y: FLOOR, w: WIDTH, h: 96 }] : []), ...solids],
     bodies,
     pots,
+    lost,
     zones: [],
     intro: { duration: 0.01, drainAt: 0, drainDuration: 0.005 },
   }
@@ -33,6 +34,7 @@ function mirrorLevel(level) {
     solids: level.solids.map(flip),
     bodies: level.bodies.map(flip),
     pots: level.pots.map((p) => ({ ...p, x: level.width - p.x - (p.w ?? TUNING.potSize) })),
+    lost: (level.lost ?? []).map(flip),
   }
 }
 
@@ -522,6 +524,74 @@ function stackPuzzle() {
   }
 }
 
+function returnRule() {
+  const build = (extra = []) =>
+    makeLevel({
+      spawnX: 700,
+      solids: [{ x: 600, y: FLOOR - 64, w: 64, h: 64 }],
+      lost: [{ x: 300, y: FLOOR - 64, w: 300, h: 64 }],
+      bodies: [{ id: 'small', kind: 'crate', x: 616, y: FLOOR - 96, w: 32, h: 32, returns: true }, ...extra],
+    })
+  const drop = (level, flipped, keysAfter = (s, t) => (t < 1 ? 'R' : '')) => {
+    const used = flipped ? mirrorLevel(level) : level
+    const engine = createEngine({ level: used })
+    const events = []
+    let landedAt = null
+    let time = 0
+    let worst = 0
+    while (time < 14) {
+      const s = view(engine.state, used, flipped)
+      const onPedestal = near(s.p.feet, FLOOR - 64) && s.p.onGround
+      const keys = landedAt !== null ? keysAfter(s, time - landedAt) : s.p.x >= 660 && !onPedestal ? pulse('L', 'LJ')(s, time) : 'L'
+      engine.update(1 / 60, toInput(keys, flipped))
+      time += 1 / 60
+      worst = Math.max(worst, penetration(engine.state, used))
+      const now = view(engine.state, used, flipped)
+      if (landedAt === null && near(now.b[0].y, FLOOR - 32, 0.01)) landedAt = time
+      for (const e of now.events) if (e.type === 'return') events.push({ at: time - landedAt, id: e.id })
+    }
+    return { state: view(engine.state, used, flipped), events, worst }
+  }
+  for (const flipped of [false, true]) {
+    const tag = flipped ? ' (mirrored)' : ''
+    const plain = drop(build(), flipped)
+    const back = near(plain.state.b[0].x, 616, 0.01) && near(plain.state.b[0].y, FLOOR - 96, 0.01)
+    check(`return rule: lost crate goes home after 2 s${tag}`, plain.events.length === 1 && plain.events[0].id === 'small' && plain.events[0].at > 1.9 && plain.events[0].at < 3.2 && back && plain.worst < 0.6, plain.events.map((e) => fmt(e.at, 2)).join(' ') || 'no event')
+
+    const blocked = drop(build(), flipped, () => '')
+    const inTheWay = blocked.state.p.x + PLAYER_W > 616 && blocked.state.p.x < 648 && near(blocked.state.p.feet, FLOOR - 64)
+    check(`return rule: waits while the figure is on the start position${tag}`, inTheWay && blocked.events.length === 0 && near(blocked.state.b[0].y, FLOOR - 32, 0.01), `figure at ${fmt(blocked.state.p.x)}`)
+
+    const moved = drop(build(), flipped, (s, t) => (t < 6 ? 'L' : ''))
+    check(`return rule: a crate that keeps being pushed does not return${tag}`, moved.events.every((e) => e.at > 6))
+  }
+
+  const outside = makeLevel({ lost: [{ x: 1000, y: 0, w: 100, h: FLOOR }], bodies: [{ id: 'c', kind: 'crate', x: 400, y: FLOOR - 32, w: 32, h: 32, returns: true }] })
+  let returned = 0
+  simulate(outside, {
+    seconds: 6,
+    keys: (s, t) => (t < 2 ? 'R' : ''),
+    watch: (s) => {
+      returned += s.events.filter((e) => e.type === 'return').length
+    },
+  })
+  check('return rule: nothing happens outside the lost areas', returned === 0)
+
+  const riding = makeLevel({
+    spawnX: 404,
+    spawnY: FLOOR - 32 - PLAYER_H,
+    lost: [{ x: 300, y: FLOOR - 64, w: 300, h: 64 }],
+    bodies: [{ id: 'c', kind: 'crate', x: 400, y: FLOOR - 32, w: 32, h: 32, returns: true }],
+  })
+  const ridingEngine = createEngine({ level: riding })
+  let early = 0
+  for (let i = 0; i < 60 * 5; i++) {
+    ridingEngine.update(1 / 60, toInput('', false))
+    early += ridingEngine.state.events.filter((e) => e.type === 'return').length
+  }
+  check('return rule: waits while the figure stands on the crate', early === 0)
+}
+
 function pitPuzzle() {
   for (const size of [32, 64]) {
     const pit = { from: 608, to: 608 + size }
@@ -700,6 +770,7 @@ crateMetrics()
 hangChecks()
 stepPuzzle()
 stackPuzzle()
+returnRule()
 pitPuzzle()
 cameraChecks()
 playthrough()
