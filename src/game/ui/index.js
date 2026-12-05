@@ -86,12 +86,15 @@ function hintFor(state) {
 function drawHint(ctx, state) {
   const value = hintFor(state)
   if (!value) return
-  const pulse = 0.5 + 0.5 * Math.sin(state.time * 4)
-  const label = value.toUpperCase()
-  ctx.globalAlpha = 0.55
-  text(ctx, label, W / 2 + 2, H - 30 + 2, 10, INK)
-  ctx.globalAlpha = 0.55 + 0.45 * pulse
-  text(ctx, label, W / 2, H - 30, 10, PAPER)
+  const pulse = 0.5 + 0.5 * Math.sin(state.time * 2.5)
+  const lines = value.toUpperCase().split('\n')
+  lines.forEach((label, i) => {
+    const y = H - 30 - (lines.length - 1 - i) * 16
+    ctx.globalAlpha = 0.6
+    text(ctx, label, W / 2 + 2, y + 2, 10, INK)
+    ctx.globalAlpha = 0.7 + 0.3 * pulse
+    text(ctx, label, W / 2, y, 10, PAPER)
+  })
   ctx.globalAlpha = 1
 }
 
