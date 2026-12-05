@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>xdesign Figuren</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 22px 26px 40px;
+        background: #17151f;
+        color: #e9e4f2;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+      h1 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+      p { margin: 0 0 18px; color: #a59eb5; }
+      .row { display: flex; align-items: center; gap: 18px; margin-bottom: 18px; }
+      .head { margin-bottom: 6px; color: #a59eb5; }
+      .label { width: 190px; flex: none; }
+      .label b { display: block; font-weight: 600; color: #fff; }
+      .label span { color: #a59eb5; font-size: 13px; }
+      .col { width: 218px; flex: none; }
+      .cell { display: flex; align-items: flex-end; gap: 0; width: 218px; flex: none; }
+      canvas { display: block; }
+    </style>
+  </head>
+  <body>
+    <h1>Figuren, vier Richtungen zur Auswahl</h1>
+    <p>Groß auf Türkis, daneben klein auf Grasgrün in Spielgröße. Unten der Stand im Spiel.</p>
+    <div id="board"></div>
+    <script type="module" src="/src/figures-board.js"></script>
+  </body>
+</html>
