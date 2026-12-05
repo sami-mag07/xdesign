@@ -5,13 +5,13 @@ const cell = (cx, cy, cw, ch) => ({ x: cx * G, y: cy * G, w: cw * G, h: ch * G }
 const ground = (from, to) => cell(from, 12, to - from, DEPTH)
 const ledge = (from, to, steps = 1) => cell(from, 12 - 2 * steps, to - from, 2 * steps)
 
-const WIDTH = 141
+const WIDTH = 104
 const SPAWN = 6.5 * G
 const PLANKS = 22
-const GAP = { from: 68, to: 75 }
-const DOOR = cell(132, 10, 2, 2)
-const HUT_ZONE = 126 * G
-const CLOUD_HINT = 65 * G
+const GAP = { from: 60, to: 67 }
+const DOOR = cell(98, 10, 2, 2)
+const HUT_ZONE = 94 * G
+const CLOUD_HINT = 57 * G
 const CLOUD_TEXT = 'The gap is too wide.\nPress V and move the clouds.'
 
 const flower = (id, x) => ({ id, x, y: FLOOR - G })
@@ -33,17 +33,15 @@ export const greyForest = {
   solids: [
     ground(0, 52),
     ground(54, GAP.from),
-    ground(GAP.to, 93),
-    ground(95, 120),
-    ground(122, WIDTH),
+    ground(GAP.to, 85),
+    ground(87, WIDTH),
     ledge(33, 37),
     ledge(42, 48),
     ledge(45, 48, 2),
-    ledge(59, 63),
-    ledge(81, 84),
-    ledge(84, 88, 2),
-    ledge(101, 105),
-    ledge(110, 115),
+    ledge(55, 59),
+    ledge(73, 76),
+    ledge(76, 80, 2),
+    ledge(90, 94),
   ],
   bodies: [
     plank('plankA', PLANKS, 3),
@@ -54,20 +52,16 @@ export const greyForest = {
   ],
   flowers: [
     flower('flowerA', 64),
-    flower('flowerB', 112),
-    flower('flowerC', 160),
-    flower('flowerD', 272),
-    flower('flowerE', 320),
-    flower('flowerF', 368),
-    flower('flowerG', 464),
-    flower('flowerH', 512),
-    flower('flowerI', 560),
+    flower('flowerB', 160),
+    flower('flowerC', 320),
+    flower('flowerD', 464),
+    flower('flowerE', 560),
   ],
   palette: ['#e4572e', '#f2c14e', '#4f9d69', '#3d7ea6', '#a05cc5'],
-  night: { from: 34 * G, to: 122 * G },
+  night: { from: 34 * G, to: 90 * G },
   door: DOOR,
   perch: { x: PERCH.x - 16, y: PERCH.y + 72, w: 96 },
-  tree: { x: 137 * G, y: FLOOR },
+  tree: { x: 101 * G, y: FLOOR },
   lost: [],
   beats: [
     {
