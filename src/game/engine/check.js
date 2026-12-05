@@ -825,15 +825,15 @@ function creativeChecks() {
     d.tick('', null, 30)
     d.tap('V')
     d.until((s) => s.cursor.x >= 352, 'R', 3)
-    d.tap('A')
     d.tick('A', null, 30)
     d.tick('', null, 2)
-    const untouched = d.state.flowers[0].progress === 0 && !d.state.flowers[0].painted
-    d.tick('AR', null, 3)
+    const dabbed = d.state.flowers[0].progress
+    const untouched = dabbed > 0.2 && dabbed < 0.7 && !d.state.flowers[0].painted
+    d.tick('AR', null, 2)
     d.tick('', null, 2)
-    const partial = d.state.flowers[0].progress > 0.05 && d.state.flowers[0].progress < 1 && !d.state.flowers[0].painted
+    const partial = d.state.flowers[0].progress > dabbed && d.state.flowers[0].progress < 1 && !d.state.flowers[0].painted
     d.tap('3')
-    d.until((s) => s.flowers[0].painted, (s, t) => (Math.floor(t * 6) % 2 === 0 ? 'AL' : 'AR'), 6)
+    d.until((s) => s.flowers[0].painted, (s, t) => ['AL', 'ALD', 'AR', 'ARU'][Math.floor(t * 8) % 4], 6)
     d.tick('', null, 2)
     const lines = d.state.flowers[0].strokes
     const insideBox = lines.every((l) => l.points.every((q) => q.x >= -8.01 && q.x <= 40.01 && q.y >= -8.01 && q.y <= 40.01))
@@ -843,8 +843,8 @@ function creativeChecks() {
     const paints = d.log.filter((e) => e.type === 'paint')
     const strokes = d.log.filter((e) => e.type === 'stroke')
     const gaps = strokes.slice(1).map((e, i) => e.time - strokes[i].time)
-    check('creative: a press without a stroke does not paint a flower', untouched)
-    check('creative: stroking with Space held and arrows fills a flower bit by bit', partial && first && paints[0]?.id === 'f1', `progress events ${strokes.length}`)
+    check('creative: one dab alone does not finish a flower, progress shows it', untouched, `progress ${fmt(dabbed, 2)}`)
+    check('creative: stroking with Space held and arrows fills a flower bit by bit', partial && first && paints[0]?.id === 'f1', `partial ${partial} first ${first} stroke events ${strokes.length}`)
     check('creative: stroking with the mouse paints too, energy is full after the last flower', d.state.energy === 1 && paints.length === 2 && paints[1].id === 'f2' && d.state.flowers[1].progress === 1, `${paints.length} paint events`)
     check('creative: stroke events come at most every 0.1 s', strokes.length > 4 && Math.min(...gaps) > 0.099, `shortest gap ${fmt(Math.min(...gaps), 3)} s`)
     const colours = d.log.filter((e) => e.type === 'color').map((e) => e.id)
@@ -979,15 +979,36 @@ function craneChecks() {
     d.scribble(460, 120, 60, 3)
     d.tick('', null, 30)
     check('crane: a short scribble is not enough', d.count('crane') === 0 && d.state.drawing.active && d.state.drawing.strokes.length === 1)
+    d.tap('4')
     d.scribble(460, 180, 120, 4)
     const called = d.count('crane') === 1 && d.state.bodies.some((b) => b.kind === 'crane') && !d.state.drawing.active
     const startY = d.body('p1').y
-    d.tick('', null, 100)
-    const rising = d.body('p1') && d.body('p1').y < startY - 10
-    d.tick('', null, 140)
+    const startX = d.body('p1').x
+    const craneBody = d.body('crane')
+    const coloured = craneBody.color === d.state.palette.colors[3]
+    const angles = []
+    let hookLowest = -Infinity
+    let sideways = 0
+    let frames = 0
+    while (d.body('p1') && frames < 400) {
+      d.tick()
+      frames++
+      const plank = d.body('p1')
+      const c = d.body('crane')
+      if (!plank || !c) break
+      angles.push(plank.angle)
+      hookLowest = Math.max(hookLowest, c.hookY)
+      sideways = Math.max(sideways, Math.abs(plank.x - startX))
+    }
+    const turns = angles.slice(2).filter((a, i) => (a - angles[i + 1]) * (angles[i + 1] - angles[i]) < 0).length
+    const rising = sideways > 30 && near(hookLowest, startY, 1)
+    d.tick('', null, 20)
     const gone = !d.body('p1') && !d.body('p2') && !d.state.bodies.some((b) => b.kind === 'crane')
+    metric('crane: time from call to planks gone', frames / 60, 's')
+    check('crane: it takes the colour most of the drawing was made in', coloured, `${craneBody.color}`)
+    check('crane: the hook comes down to the planks, they swing on the rope and settle', Math.max(...angles.map(Math.abs)) > 0.2 && turns >= 2 && angles[0] === 0, `largest angle ${fmt(Math.max(...angles.map(Math.abs)), 2)} rad, ${turns} turns`)
     check('crane: enough strokes in the drawing area call the crane', called, `${d.count('crane')} crane events`)
-    check('crane: it lifts the planks out within about 3 s and leaves', rising && gone)
+    check('crane: it swings the planks out in an arc within about 3 s and leaves', rising && gone && frames / 60 < 3.3, `${fmt(frames / 60, 2)} s, ${fmt(sideways)} px sideways`)
     check('crane: the beat goes on once the way is clear', d.state.beat === 'clouds')
     d.tap('V')
     d.tick('R', null, 240)
@@ -1312,37 +1333,62 @@ function creativeViewChecks() {
   let outside = -Infinity
   let biggest = 0
   let last = null
-  d.tick('V', null, 2)
+  d.tick('V', null, 1)
+  const startsOnFigure = Math.abs(d.state.cursor.x - (d.state.player.x + PLAYER_W / 2)) < 1 && d.state.cursor.visible
+  const steady = () => ({ x: d.state.camera.x, y: d.state.camera.y, zoom: d.state.camera.zoom })
   for (let i = 0; i < 80; i++) {
     d.tick()
     const c = d.state.camera
-    if (reached === null && c.zoom >= 1.499) reached = i / 60
+    if (reached === null && Math.abs(c.zoom - 1.3) < 0.001) reached = i / 60
     outside = Math.max(outside, inWorld())
     const sx = (d.state.cursor.x - c.x) * c.zoom
     if (last !== null) biggest = Math.max(biggest, Math.abs(sx - last))
     last = sx
   }
   const c = d.state.camera
-  const centred = Math.abs((d.state.cursor.x - c.x) * c.zoom - 320) < 2
+  const shows = (o) => o.x >= c.x + 40 && o.x + o.w <= c.x + 640 / c.zoom - 40 && o.y >= c.y && o.y + o.h <= c.y + 486 / c.zoom
   check('hint: nothing before the palette, then PRESS V TO PAINT once creative mode is allowed', early === null && offer === 'PRESS V TO PAINT', `${early} / ${offer}`)
-  check('creative zoom: moves in to 1.5 on the cursor within about 0.8 s', reached !== null && reached < 0.9 && centred && biggest < 8, `reached after ${fmt(reached ?? 0, 2)} s`)
+  check('creative view: a gentle zoom of at most 1.3 in about 0.8 s, cursor starts on the figure', reached !== null && reached < 0.9 && startsOnFigure && biggest < 8 && c.zoom <= 1.3001, `reached after ${fmt(reached ?? 0, 2)} s, largest cursor step ${fmt(biggest)} px`)
+  check('creative view: frames the figure and the nearest thing to paint', shows(d.state.player) && shows(d.state.flowers[0]), `view x ${fmt(c.x)} to ${fmt(c.x + 640 / c.zoom)}`)
   const paintHint = d.state.hint
-  const camBefore = d.state.camera.x
-  d.tick('R', null, 12)
-  const calm = Math.abs(d.state.camera.x - camBefore) < 0.5
-  d.tick('L', null, 400)
+  d.tick('', null, 60)
+  const before = steady()
+  d.tick('R', null, 20)
+  d.tick('U', null, 8)
+  d.tick('L', null, 20)
+  const after = steady()
+  check('creative view: the camera stands still while the cursor moves in the middle', Math.hypot(before.x - after.x, before.y - after.y) < 0.05 && before.zoom === after.zoom, `camera moved ${fmt(after.x - before.x, 2)} px`)
+  d.until((st) => (st.cursor.x - st.camera.x) * st.camera.zoom < 640 * 0.1, 'L', 4)
+  const panFrom = d.state.camera.x
+  d.tick('L', null, 120)
   outside = Math.max(outside, inWorld())
-  const followed = d.state.camera.x < camBefore - 200 && d.state.cursor.x >= d.state.camera.x - 0.01
-  check('creative zoom: small cursor moves leave the view calm, long ones pull it along', calm && followed, `camera ${fmt(camBefore)} to ${fmt(d.state.camera.x)}`)
+  const panSpeed = (panFrom - d.state.camera.x) / 2
+  check('creative view: it pans slowly once the cursor is in the outer 15 percent', panSpeed > 40 && panSpeed <= TUNING.creativePan + 1 && d.state.cursor.x >= d.state.camera.x - 0.01, `${fmt(panSpeed)} px/s`)
   d.tap('V')
   d.tick('', null, 30)
   outside = Math.max(outside, inWorld())
-  check('creative zoom: back to 1 after leaving, view never outside the world', Math.abs(d.state.camera.zoom - 1) < 0.001 && outside < 0.01, `worst ${fmt(outside, 2)} px`)
+  check('creative view: back to 1 after leaving, view never outside the world', Math.abs(d.state.camera.zoom - 1) < 0.001 && outside < 0.01, `worst ${fmt(outside, 2)} px`)
+
+  {
+    const m = driver(level)
+    m.tick('', null, 75)
+    const pointer = { x: 500, y: 200, down: false }
+    m.tick('', pointer, 3)
+    m.tick('V', pointer, 1)
+    let worst = 0
+    for (let i = 0; i < 90; i++) {
+      const p = i < 45 ? pointer : { x: 500 - (i - 45) * 4, y: 200 + (i - 45), down: false }
+      m.tick('', p, 1)
+      const cam = m.state.camera
+      worst = Math.max(worst, Math.hypot((m.state.cursor.x - cam.x) * cam.zoom - p.x, (m.state.cursor.y - cam.y) * cam.zoom - p.y))
+    }
+    check('creative view: with a mouse the cursor sits exactly under the pointer, also while the view zooms', m.state.mode === 'creative' && worst < 0.01, `worst offset ${fmt(worst, 3)} px`)
+  }
 
   d.until((s) => s.beat === 'planks', '', 20)
   d.tap('V')
   d.tick('', null, 30)
-  check('creative zoom: the script can set a wider view for a beat', Math.abs(d.state.camera.zoom - 1.2) < 0.001, `zoom ${fmt(d.state.camera.zoom, 2)}`)
+  check('creative view: the script can cap the zoom for a beat', d.state.camera.zoom <= 1.2001, `zoom ${fmt(d.state.camera.zoom, 2)}`)
   d.at(1032, 272, false, 40)
   const grabHint = d.state.hint
   d.click(1032, 272)

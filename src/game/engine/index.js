@@ -906,9 +906,11 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     const leave = ease(clamp((u - 0.45) / 0.55, 0, 1))
     body.y = crane.restY - leave * (crane.restY + 20 - (camera.y - 300))
     const pivotY = body.y + 20
-    const rope = mix(top - lift - (crane.restY + 20), 24, e)
+    const rope = mix(top - lift - (crane.restY + 20), 60, e)
     const swing = side * 1.25 * e
-    body.hookX = middle + rope * Math.sin(swing)
+    const drift = side * 140 * leave
+    body.x = middle - T.craneWidth / 2 + drift
+    body.hookX = middle + drift + rope * Math.sin(swing)
     body.hookY = pivotY + rope * Math.cos(swing)
     const angle = swing * 0.5 + side * 0.4 * Math.exp(-2.4 * since) * Math.sin(10 * since)
     const cos = Math.cos(angle)
@@ -1316,7 +1318,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     focusX += (centerX(player) - focusX) * (1 - Math.exp(-T.focusRate * STEP))
     look += (lookDir * T.lookAhead - look) * (1 - Math.exp(-T.lookRate * STEP))
     const creative = state.mode === 'creative'
-    const zoom = creative ? frame.zoom : director.cam?.zoom ?? 1
+    const zoom = creative ? Math.min(frame.zoom, director.creativeZoom) : director.cam?.zoom ?? 1
     if (zoom !== zoomTo) {
       zoomFrom = camera.zoom
       zoomTo = zoom

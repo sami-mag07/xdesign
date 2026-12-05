@@ -691,10 +691,8 @@ function createScene(level) {
   return { draw }
 }
 
-const ownLevels = Object.values(import.meta.glob('../level/index.js', { eager: true }))[0]?.levels
-
 export function createRenderer({ level, levels }) {
-  const list = levels ?? (ownLevels?.includes(level) ? ownLevels : [level])
+  const list = levels ?? [level]
   const scenes = new Map()
   const sceneFor = lv => {
     if (!scenes.has(lv)) scenes.set(lv, createScene(lv))

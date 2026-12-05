@@ -1,5 +1,5 @@
 const SCALE = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0]
-const VOLUME = 0.32
+const VOLUME = 0.45
 const MAX_VOICES = 24
 
 export function createSound() {
@@ -76,18 +76,19 @@ export function createSound() {
     track(src, at, seconds)
   }
 
+  const wobble = () => 0.94 + Math.random() * 0.12
   const note = (i) => SCALE[((i % SCALE.length) + SCALE.length) % SCALE.length]
   const chime = (indices, { gap = 0.07, seconds = 0.28, gain = 0.07, type = 'sine', delay = 0 } = {}) =>
     indices.forEach((n, i) => tone({ from: note(n), seconds, gain, type, delay: delay + i * gap }))
 
   const sounds = {
-    hop: (e) => (e.r >= 2 ? tone({ from: 300, to: 520, seconds: 0.14, gain: 0.07 }) : tone({ from: 240, to: 300, seconds: 0.05, gain: 0.025 })),
+    hop: (e) => (e.r >= 2 ? tone({ from: 300, to: 520, seconds: 0.14, gain: 0.07 }) : tone({ from: 240 * wobble(), to: 300 * wobble(), seconds: 0.05, gain: 0.018 })),
     land: (e) => {
       const impact = e.r ?? 0.4
       tone({ from: e.id ? 110 : 150, to: e.id ? 52 : 80, seconds: 0.1 + 0.08 * impact, gain: (e.id ? 0.16 : 0.08) * (0.4 + impact) })
       if (e.id) hiss({ from: 500, to: 180, seconds: 0.14, gain: 0.05 * impact })
     },
-    push: () => hiss({ from: 260, to: 190, seconds: 0.2, gain: 0.07, q: 2 }),
+    push: () => hiss({ from: 260 * wobble(), to: 190, seconds: 0.2, gain: 0.1, q: 2, attack: 0.04 }),
     mode: (e) => chime(e.id === 'creative' ? [3, 5, 7] : [7, 5, 3], { gap: 0.06, seconds: 0.22, gain: 0.06, type: 'triangle' }),
     grab: () => tone({ from: 392, to: 587, seconds: 0.09, gain: 0.07, type: 'triangle' }),
     drop: () => {
@@ -95,9 +96,9 @@ export function createSound() {
       tone({ from: 131, to: 98, seconds: 0.09, gain: 0.06, delay: 0.08 })
     },
     stroke: () => {
-      strokeStep = (strokeStep + 1 + Math.floor(Math.random() * 2)) % 5
-      hiss({ from: 1400, to: 900, seconds: 0.09, gain: 0.03, q: 0.8 })
-      tone({ from: note(5 + strokeStep), seconds: 0.08, gain: 0.018 })
+      strokeStep++
+      hiss({ from: 1300 * wobble(), to: 850, seconds: 0.09, gain: 0.02, q: 0.8, attack: 0.03 })
+      if (strokeStep % 3 === 0) tone({ from: note(5 + ((strokeStep / 3) % 3)), seconds: 0.1, gain: 0.012, attack: 0.03 })
     },
     paint: () => chime([4, 6, 8, 9], { gap: 0.06, seconds: 0.32, gain: 0.06 }),
     color: (e) => tone({ from: note(3 + (Number(e.id) || 0)), seconds: 0.12, gain: 0.07, type: 'triangle' }),
@@ -143,7 +144,7 @@ export function createSound() {
       hiss({ from: 500, to: 3000, seconds: 1.1, gain: 0.05, q: 2, attack: 0.3 })
     },
     burst: () => {
-      tone({ from: 120, to: 45, seconds: 0.5, gain: 0.2 })
+      tone({ from: 120, to: 45, seconds: 0.5, gain: 0.15 })
       hiss({ from: 2400, to: 300, seconds: 0.7, gain: 0.1, q: 0.7 })
       chime([9, 7, 8, 5, 6, 4], { gap: 0.05, seconds: 0.6, gain: 0.05, delay: 0.05 })
     },
