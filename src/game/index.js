@@ -76,7 +76,8 @@ export function mountGame(container, options = {}) {
   const start = () => {
     engine = createEngine({ level, levels, character: characters[menu.index] })
   }
-  if (options.character) menu.index = Math.max(0, characters.findIndex((c) => c.id === options.character))
+  const picked = options.character ?? params.get('character')
+  if (picked) menu.index = Math.max(0, characters.findIndex((c) => c.id === picked))
   if (!uiModule?.drawMenu || params.has('nomenu') || options.menu === false) start()
 
   let spoken = null

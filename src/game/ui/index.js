@@ -332,8 +332,8 @@ export function drawMenu(ctx, menu) {
   ctx.fillRect(0, 0, W, H)
   marquee(ctx, 16, t, 1)
   marquee(ctx, H - 24, t, -1)
-  title(ctx, 'PAINT IT BACK', 82, 32, t)
-  text(ctx, 'LEVEL 1  THE GREY FOREST', W / 2, 126, 8, MINT)
+  title(ctx, 'PAINT IT BACK', 76, 32, t)
+  text(ctx, 'LEVEL 1  THE GREY FOREST', W / 2, 116, 8, MINT)
 
   const hop = Math.abs(Math.sin(t * 2.4))
   const feet = 330
@@ -343,7 +343,7 @@ export function drawMenu(ctx, menu) {
   ctx.ellipse(W / 2, feet + 6, 56 - hop * 6, 9 - hop, 0, 0, 7)
   ctx.fill()
   ctx.globalAlpha = 1
-  art.drawCharacter?.(ctx, who.id, W / 2, feet - hop * 7, 3.4, 'happy')
+  art.drawCharacter?.(ctx, who.id, W / 2, feet - hop * 7, 3, 'happy')
 
   const nudge = Math.sin(t * 2.5) * 3
   text(ctx, '<', 176 - nudge, 268, 26, GOLD)

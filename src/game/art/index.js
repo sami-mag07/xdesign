@@ -146,6 +146,45 @@ function drawBrush(ctx, x, y, size, angle, paint, glow, time, grip = 0) {
   ctx.restore()
 }
 
+function hand(ctx, x, y, closed) {
+  const skin = PAL.cream
+  const shade = mix(PAL.cream, PAL.ink, 0.3)
+  ctx.save()
+  ctx.translate(x, y)
+  fill(ctx, box(-6, closed ? -3 : -2, 15, 13, 5), PAL.ink, 0.35)
+  if (closed) {
+    fill(ctx, box(-7, -6, 14, 12, 5), skin)
+    for (let i = 0; i < 4; i++) fill(ctx, box(-7 + i * 3.5, -9, 3.4, 6, 1.7), skin)
+    fill(ctx, box(-7, 2, 14, 4, 2), shade)
+    fill(ctx, box(-10, -3, 6, 5, 2.5), skin)
+  } else {
+    fill(ctx, box(-7, -3, 14, 12, 5), skin)
+    for (let i = 0; i < 4; i++) fill(ctx, box(-7 + i * 3.6, -13 + Math.abs(i - 1.5) * 1.6, 3.2, 12, 1.6), skin)
+    fill(ctx, box(-7, 5, 14, 4, 2), shade)
+    fill(ctx, box(-12, -1, 7, 4.5, 2.2), skin)
+  }
+  ctx.restore()
+}
+
+function pointer(ctx, x, y) {
+  const shape = (ox, oy) => c => {
+    c.moveTo(x + ox, y + oy)
+    c.lineTo(x + 11 + ox, y + 5 + oy)
+    c.lineTo(x + 5.5 + ox, y + 6.5 + oy)
+    c.lineTo(x + 3.5 + ox, y + 12 + oy)
+    c.closePath()
+  }
+  ctx.lineJoin = 'round'
+  ctx.fillStyle = css(PAL.ink, 0.4)
+  ctx.beginPath()
+  shape(1.5, 1.5)(ctx)
+  ctx.fill()
+  ctx.fillStyle = css(PAL.cream)
+  ctx.beginPath()
+  shape(0, 0)(ctx)
+  ctx.fill()
+}
+
 function layerCanvas(width, height, draw, th) {
   const c = makeCanvas(width, height)
   draw(c.getContext('2d'), th, c.width, c.height, rng(31))
@@ -226,6 +265,7 @@ function createScene(level) {
   const pops = new Map()
   const blooms = new Map()
   let craneSeen = null
+  let scribble = null
   let flinchAt = -10
   let riseJob = null
   let burstJob = null
@@ -513,6 +553,16 @@ function createScene(level) {
     ctx.save()
     ctx.translate(-camX, -camY)
     if (hutBox) hut(ctx, theme, hutBox.x, hutBox.base, HUT_BOX.w, HUT_BOX.h, level.night ? clamp(night * 1.6 - 0.3, 0, 1) : 0.5, doorAt)
+    const distant = { ...theme, ink: c => mix(theme.ink(c), theme.ink(PAL.mist), 0.38), light: false, moon: false }
+    for (const b of state.bodies ?? []) {
+      if (!b.background || b.kind === 'crane') continue
+      ctx.save()
+      ctx.translate(b.x + b.w / 2, b.y + b.h)
+      ctx.scale(0.82, 0.82)
+      ctx.translate(-b.x - b.w / 2, -b.y - b.h)
+      drawBody(ctx, distant, b)
+      ctx.restore()
+    }
     ctx.restore()
     back('play', 1)
     ctx.fillStyle = css(theme.ink(TONE.earthLow))
@@ -535,20 +585,24 @@ function createScene(level) {
     drawFlowers(ctx, theme, state, flowers, camX)
     for (const b of state.bodies ?? []) {
       if (b.held || b.x + b.w < camX - 300 || b.x > camX + VIEW_W + 300) continue
-      if (b.kind !== 'crane' && b.kind !== 'cloud') popped(ctx, b, state.time, () => drawBody(ctx, theme, b))
+      if (b.kind !== 'crane' && b.kind !== 'cloud' && !b.background) popped(ctx, b, state.time, () => drawBody(ctx, theme, b))
     }
     ctx.restore()
   }
 
   function drawCrane(ctx, th, b, state) {
     const cx = b.x + b.w / 2
-    if (craneSeen === null || state.time - craneSeen.last > 1) {
-      craneSeen = { at: state.time, last: state.time, ground: groundBelow(state, cx + 150, state.camera.y), trolley: b.hookX ?? cx, hookY: b.hookY ?? b.y + b.h, speed: 0, dip: 0, dipSpeed: 0, rest: new Map(), lifted: new Set() }
+    if (craneSeen === null || craneSeen.id !== b.id) {
+      const side = cx + 150 < worldW - 60 ? 1 : -1
+      craneSeen = { id: b.id, last: state.time, side, mastX: cx + side * 150, ground: groundBelow(state, cx + side * 150, state.camera.y), jibY: b.y + 4, hookY: b.hookY ?? b.y + b.h, dip: 0, dipSpeed: 0, rest: new Map(), lifted: new Set(), sketch: b.strokes ?? scribble }
       for (const body of state.bodies ?? []) if (body.kind === 'plank') craneSeen.rest.set(body.id, body.y)
     }
     const c = craneSeen
     const dt = clamp(state.time - c.last, 0, 0.05)
     c.last = state.time
+    const build = clamp(b.build ?? 1, 0, 1)
+    if (build >= 1) c.jibY += (b.y + 4 - c.jibY) * Math.min(1, dt * 6)
+    else c.jibY = b.y + 4
     const hookX = b.hookX ?? cx
     const hookY = b.hookY ?? b.y + b.h
     const pull = (c.hookY - hookY) / Math.max(dt, 0.001)
@@ -557,14 +611,73 @@ function createScene(level) {
       if (body.kind !== 'plank' || c.lifted.has(body.id) || !c.rest.has(body.id)) continue
       if (body.y < c.rest.get(body.id) - 1.5) {
         c.lifted.add(body.id)
-        c.dipSpeed += 60
-        dust(body.x + body.w / 2, c.rest.get(body.id) + body.h, 3)
+        c.dipSpeed += 40
+        dust(body.x + body.w / 2, c.rest.get(body.id) + body.h, 2)
       }
     }
-    c.dipSpeed += (-c.dip * 140 - c.dipSpeed * 6 + clamp(pull, -200, 200) * 0.02) * dt
+    c.dipSpeed += (-c.dip * 90 - c.dipSpeed * 7 + clamp(pull, -200, 200) * 0.015) * dt
     c.dip += c.dipSpeed * dt
-    const side = cx + 150 < worldW - 60 ? 1 : -1
-    towerCrane(ctx, th, { tone: toneOf(b.color, PAL.mustard), mastX: cx + side * 150, groundY: Math.min(c.ground, worldH), jibY: b.y + 4, trolleyX: b.x + b.w / 2, hookX, hookY: b.hookY ?? b.y + b.h, dip: clamp(c.dip, -6, 10) })
+    const tone = toneOf(b.color, PAL.mustard)
+    const ground = Math.min(c.ground, worldH)
+    const reach = Math.abs(cx - c.mastX) + 46
+    const solidity = build >= 1 ? 1 : clamp((build - 0.55) / 0.45, 0, 1)
+
+    if (build < 1 && c.sketch?.length) {
+      const frame = [[c.mastX - 44, ground], [c.mastX + 44, ground], [c.mastX, ground - 20], [c.mastX, c.jibY], [c.mastX - c.side * reach, c.jibY], [c.mastX, c.jibY], [c.mastX + c.side * 78, c.jibY], [c.mastX, c.jibY - 50], [c.mastX - c.side * reach * 0.7, c.jibY - 6]]
+      const lengths = frame.slice(1).map((p, i) => Math.hypot(p[0] - frame[i][0], p[1] - frame[i][1]))
+      const total = lengths.reduce((n, v) => n + v, 0)
+      const along = t => {
+        let d = t * total
+        for (let i = 0; i < lengths.length; i++) {
+          if (d <= lengths[i] || i === lengths.length - 1) {
+            const k = lengths[i] ? clamp(d / lengths[i], 0, 1) : 0
+            return [frame[i][0] + (frame[i + 1][0] - frame[i][0]) * k, frame[i][1] + (frame[i + 1][1] - frame[i][1]) * k]
+          }
+          d -= lengths[i]
+        }
+        return frame[frame.length - 1]
+      }
+      const count = c.sketch.reduce((n, line) => n + (line.points ?? line).length, 0)
+      const pull = ease(clamp(build / 0.7, 0, 1))
+      let index = 0
+      ctx.save()
+      ctx.globalAlpha = 1 - solidity
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.lineWidth = 5
+      ctx.strokeStyle = css(tone)
+      for (const line of c.sketch) {
+        const points = line.points ?? line
+        ctx.beginPath()
+        points.forEach((p, k) => {
+          const target = along(index / Math.max(1, count - 1))
+          const wobble = 3 * (1 - pull) + 1.5
+          const x = p.x + (target[0] - p.x) * pull + Math.sin(state.time * 11 + index * 1.3) * wobble * pull
+          const y = p.y + (target[1] - p.y) * pull + Math.cos(state.time * 9 + index * 0.7) * wobble * pull
+          if (k) ctx.lineTo(x, y)
+          else ctx.moveTo(x, y)
+          index++
+        })
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
+    if (solidity <= 0) return
+    ctx.save()
+    ctx.globalAlpha = solidity
+    towerCrane(ctx, th, { tone, mastX: c.mastX, groundY: ground, jibY: c.jibY, trolleyX: cx, hookX, hookY, dip: clamp(c.dip, -5, 8) })
+    ctx.restore()
+  }
+
+  function pointerKind(state, flowers) {
+    const cursor = state.cursor
+    if (cursor.kind) return cursor.kind
+    if (cursor.holding) return 'grip'
+    const over = r => cursor.x >= r.x && cursor.x <= r.x + (r.w ?? FLOWER_BOX) && cursor.y >= r.y && cursor.y <= r.y + (r.h ?? FLOWER_BOX)
+    if ((state.bodies ?? []).some(b => b.movable && !b.background && over(b))) return 'hand'
+    if (state.drawing?.active && over(state.drawing)) return 'brush'
+    if (flowers.some(f => !f.painted && over(f)) || (state.buds ?? []).some(f => !f.painted && over(f))) return 'brush'
+    return 'pointer'
   }
 
   function drawCreative(ctx, state, flowers, theme) {
@@ -800,6 +913,7 @@ function createScene(level) {
       drawBody(ctx, b.kind === 'cloud' ? bright : theme, b)
       ctx.restore()
     }
+    if (state.drawing?.active && state.drawing.strokes?.length) scribble = state.drawing.strokes.map(line => ({ color: line.color, points: (line.points ?? line).map(p => ({ x: p.x, y: p.y })) }))
     if (state.drawing?.active) {
       ctx.lineCap = 'round'
       ctx.lineJoin = 'round'
@@ -814,7 +928,12 @@ function createScene(level) {
         ctx.stroke()
       }
     }
-    if (cursor) drawBrush(ctx, cursor.x, cursor.y, 0.6, -0.7, paint, true, state.time)
+    if (cursor) {
+      const kind = pointerKind(state, flowers)
+      if (kind === 'brush') drawBrush(ctx, cursor.x, cursor.y, 0.6, -0.7, paint, true, state.time)
+      else if (kind === 'hand' || kind === 'grip') hand(ctx, cursor.x, cursor.y, kind === 'grip')
+      else pointer(ctx, cursor.x, cursor.y)
+    }
     ctx.restore()
 
     ctx.setTransform(1, 0, 0, 1, 0, 0)
