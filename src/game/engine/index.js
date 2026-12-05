@@ -38,7 +38,7 @@ export const TUNING = {
   cursorMargin: 6,
   flowerSize: 32,
   flowerMargin: 8,
-  flowerCoverage: 0.6,
+  flowerCoverage: 0.5,
   flowerCell: 4,
   brushRadius: 9,
   strokeEvery: 0.1,
@@ -322,6 +322,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   let gifted = false
   let entered = false
   let brushing = null
+  let brushHeld = false
   const cover = new Map()
   let frame = { x: 0, y: 0, zoom: 1 }
   if (paletteIndex != null) state.palette.index = paletteIndex % state.palette.colors.length
@@ -1006,17 +1007,34 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       for (let i = 0; i < n; i++) {
         const cx = (i + 0.5) * T.flowerCell
         const cy = (j + 0.5) * T.flowerCell
-        if (Math.hypot(cx - x, cy - y) <= T.brushRadius) cells[j * n + i] = 1
+        if (Math.hypot(cx - x, cy - y) <= T.brushRadius + T.flowerCell / 2) cells[j * n + i] = 1
         filled += cells[j * n + i]
       }
     }
     if (!flower.painted) flower.progress = Math.min(1, filled / cells.length / T.flowerCoverage)
   }
 
+  function sweep(flower, from, to) {
+    const span = Math.hypot(to.x - from.x, to.y - from.y)
+    const steps = Math.max(1, Math.ceil(span / 3))
+    for (let i = 0; i <= steps; i++) dab(flower, mix(from.x, to.x, i / steps), mix(from.y, to.y, i / steps))
+    if (flower.painted || flower.progress < 1) return
+    flower.painted = true
+    state.energy = flowers.filter((f) => f.painted).length / flowers.length
+    emit('paint', flower.x + flower.w / 2, flower.y + flower.h / 2, { id: flower.id })
+  }
+
   function brush() {
     strokeClock = Math.max(0, strokeClock - STEP)
-    const flower = actionDown && !carried && !stroke ? flowers.find((f) => inside(cursor.x, cursor.y, f, T.flowerMargin)) : null
+    const painting = actionDown && !carried && !stroke
+    const flower = painting ? flowers.find((f) => inside(cursor.x, cursor.y, f, T.flowerMargin)) : null
+    const dragged = painting && brushHeld
+    brushHeld = painting
     if (!flower) {
+      if (brushing && dragged) {
+        const last = brushing.line.points[brushing.line.points.length - 1]
+        sweep(brushing.flower, last, { x: cursor.x - brushing.flower.x, y: cursor.y - brushing.flower.y })
+      }
       brushing = null
       return
     }
@@ -1025,26 +1043,20 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     const count = flower.strokes.reduce((n, line) => n + line.points.length, 0)
     let from = point
     if (!brushing || brushing.flower !== flower || brushing.line.color !== color) {
-      if (count >= T.flowerPoints) return
+      if (dragged && brushing?.flower !== flower) from = { x: cursor.px - flower.x, y: cursor.py - flower.y }
       brushing = { flower, line: { color, points: [point] } }
-      flower.strokes.push(brushing.line)
+      if (count < T.flowerPoints) flower.strokes.push(brushing.line)
     } else {
       from = brushing.line.points[brushing.line.points.length - 1]
-      const moved = Math.hypot(point.x - from.x, point.y - from.y)
-      if (moved < T.flowerPointStep) return
-      if (count < T.flowerPoints) brushing.line.points.push(point)
+      if (Math.hypot(point.x - from.x, point.y - from.y) < T.flowerPointStep) return
+      brushing.line.points.push(point)
+      if (count >= T.flowerPoints) brushing.line.points.shift()
     }
-    const span = Math.hypot(point.x - from.x, point.y - from.y)
-    const steps = Math.max(1, Math.ceil(span / 3))
-    for (let i = 1; i <= steps; i++) dab(flower, mix(from.x, point.x, i / steps), mix(from.y, point.y, i / steps))
+    sweep(flower, from, point)
     if (strokeClock <= 0) {
       strokeClock = T.strokeEvery
       emit('stroke', cursor.x, cursor.y, { id: flower.id })
     }
-    if (flower.painted || flower.progress < 1) return
-    flower.painted = true
-    state.energy = flowers.filter((f) => f.painted).length / flowers.length
-    emit('paint', flower.x + flower.w / 2, flower.y + flower.h / 2, { id: flower.id })
   }
 
   function pickColor(index) {

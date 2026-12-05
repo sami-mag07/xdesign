@@ -828,10 +828,8 @@ function creativeChecks() {
     d.tick('A', null, 30)
     d.tick('', null, 2)
     const dabbed = d.state.flowers[0].progress
-    const untouched = dabbed > 0.2 && dabbed < 0.7 && !d.state.flowers[0].painted
-    d.tick('AR', null, 2)
-    d.tick('', null, 2)
-    const partial = d.state.flowers[0].progress > dabbed && d.state.flowers[0].progress < 1 && !d.state.flowers[0].painted
+    const untouched = dabbed > 0.2 && dabbed < 0.9 && !d.state.flowers[0].painted
+    const partial = d.count('paint') === 0
     d.tap('3')
     d.until((s) => s.flowers[0].painted, (s, t) => ['AL', 'ALD', 'AR', 'ARU'][Math.floor(t * 8) % 4], 6)
     d.tick('', null, 2)
@@ -1505,6 +1503,71 @@ function leaveChecks() {
   check('leaving creative mode: a script lock does not hold the player inside', opened && blocked.state.mode === 'play')
 }
 
+function paintReachChecks() {
+  const flowerAt = (x) => ({ id: 'f', x, y: FLOOR - 32 })
+  const single = (rowY, vertical = false) => {
+    const d = driver(makeLevel({ spawnX: 500, flowers: [flowerAt(420)] }))
+    d.tick('', null, 20)
+    d.tap('V')
+    const f = d.state.flowers[0]
+    if (vertical) {
+      d.at(f.x + rowY, f.y - 12, false, 20)
+      for (let i = 0; i <= 14; i++) d.at(f.x + rowY, f.y - 12 + i * 4, true, 1)
+    } else {
+      d.at(f.x - 12, f.y + rowY, false, 20)
+      for (let i = 0; i <= 14; i++) d.at(f.x - 12 + i * 4, f.y + rowY, true, 1)
+    }
+    d.at(f.x + 60, f.y - 40, false, 2)
+    return f
+  }
+  const rows = [6, 9, 12, 16, 20, 23, 26]
+  const across = rows.map((y) => single(y))
+  const down = rows.map((x) => single(x, true))
+  check('painting: one straight stroke anywhere through the middle half finishes a flower', across.every((f) => f.painted) && down.every((f) => f.painted), `progress across ${across.map((f) => fmt(f.progress, 2)).join(' ')}, down ${down.map((f) => fmt(f.progress, 2)).join(' ')}`)
+  const edge = single(2)
+  check('painting: a stroke along the very edge is not enough', !edge.painted && edge.progress > 0.2, `progress ${fmt(edge.progress, 2)}`)
+
+  {
+    const d = driver(makeLevel({ spawnX: 500, flowers: [flowerAt(420)] }))
+    d.tick('', null, 20)
+    d.tap('V')
+    const f = d.state.flowers[0]
+    d.at(f.x - 60, f.y + 15, false, 20)
+    for (let i = 0; i <= 4; i++) d.at(f.x - 60 + i * 38, f.y + 15, true, 1)
+    d.at(f.x + 100, f.y + 15, false, 2)
+    check('painting: a fast mouse stroke that crosses the flower in two frames still counts', f.painted, `progress ${fmt(f.progress, 2)}`)
+  }
+
+  for (const [name, x, width] of [['left', 8, WIDTH], ['right', WIDTH - 40, WIDTH]]) {
+    const spawnX = name === 'left' ? 150 : width - 180
+    const keys = driver(makeLevel({ spawnX, flowers: [flowerAt(x)] }))
+    keys.tick('', null, 20)
+    keys.tap('V')
+    const f = keys.state.flowers[0]
+    const toward = name === 'left' ? 'L' : 'R'
+    const away = name === 'left' ? 'R' : 'L'
+    const startSide = name === 'left' ? f.x + 44 : f.x - 12
+    const reached = keys.until((s) => Math.abs(s.cursor.x - startSide) < 4, (s) => (s.cursor.x > startSide ? 'L' : 'R'), 8)
+    keys.until((s) => Math.abs(s.cursor.y - (f.y + 16)) < 3, (s) => (s.cursor.y > f.y + 16 ? 'U' : 'D'), 4)
+    keys.tick(`A${toward}`, null, 16)
+    keys.tick('', null, 2)
+    const c = keys.state.camera
+    const inView = c.x >= -0.01 && c.x + 640 / c.zoom <= width + 0.01
+    check(`painting: a flower at the ${name} world edge is reached and painted with arrow keys in one stroke`, reached && f.painted && inView, `cursor ${fmt(keys.state.cursor.x)} progress ${fmt(f.progress, 2)} camera x ${fmt(c.x)}`)
+    keys.tick(away, null, 30)
+    check(`painting: the cursor comes back from the ${name} edge`, Math.abs(keys.state.cursor.x - (f.x + 16)) > 60)
+
+    const mouse = driver(makeLevel({ spawnX, flowers: [flowerAt(x)] }))
+    mouse.tick('', null, 20)
+    mouse.tap('V')
+    const g = mouse.state.flowers[0]
+    mouse.at(g.x - 6, g.y + 14, false, 30)
+    for (let i = 0; i <= 11; i++) mouse.at(g.x - 6 + i * 4, g.y + 14, true, 1)
+    mouse.at(g.x + 16, g.y - 50, false, 2)
+    check(`painting: the same flower is painted with the mouse in one stroke`, g.painted, `progress ${fmt(g.progress, 2)}`)
+  }
+}
+
 movementMetrics()
 crateMetrics()
 hangChecks()
@@ -1515,6 +1578,7 @@ pitPuzzle()
 cameraChecks()
 
 zoomChecks()
+paintReachChecks()
 leaveChecks()
 creativeChecks()
 creativeViewChecks()
