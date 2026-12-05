@@ -1801,10 +1801,14 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   function update(dt, input = idle) {
     if (!fresh) state.events.length = 0
     fresh = false
-    accumulator += clamp(dt, 0, 0.1)
     const jump = Boolean(input.jump)
     const creative = Boolean(input.creative)
     const action = Boolean(input.action) || Boolean(input.pointer?.down)
+    // Holding Escape fast-forwards locked story beats (cutscenes without a goal): deliberate
+    // enough for a presenter, out of reach of a button-mashing child.
+    const entry = entries[entryIndex]
+    const skip = Boolean(input.back) && director.lock && entry && !entry.done && !state.finished && !state.next
+    accumulator += clamp(dt, 0, 0.1) * (skip ? 8 : 1)
     let jumpPressed = jump && !jumpHeld
     if (creative && !creativeHeld) pending.creative = true
     const back = Boolean(input.back)

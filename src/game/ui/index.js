@@ -104,7 +104,7 @@ function hintFor(state) {
     if (state.drawing?.active) return 'HOLD SPACE TO DRAW   V OR ESC BACK'
     return state.cursor?.holding ? 'SPACE DROP   V OR ESC BACK' : 'HOLD SPACE AND MOVE TO PAINT   V OR ESC BACK'
   }
-  if (state.palette?.visible && !state.locked && nearTarget(state)) return 'PRESS V TO PAINT'
+  // No text here: the bouncing keycap sign next to the flowers already says it without words.
   return null
 }
 
@@ -363,8 +363,15 @@ export function drawMenu(ctx, menu) {
   })
   text(ctx, who.name.toUpperCase(), W / 2, 376, 20, PAPER)
   text(ctx, who.ability.toUpperCase(), W / 2, 402, 9, MINT)
+  // A pulsing play symbol instead of words: the game promises "no written language".
   ctx.globalAlpha = 0.65 + 0.35 * Math.sin(t * 2.5)
-  text(ctx, 'PRESS ENTER TO START', W / 2, 438, 12, GOLD)
+  ctx.fillStyle = GOLD
+  ctx.beginPath()
+  ctx.moveTo(W / 2 - 8, 426)
+  ctx.lineTo(W / 2 + 12, 438)
+  ctx.lineTo(W / 2 - 8, 450)
+  ctx.closePath()
+  ctx.fill()
   ctx.globalAlpha = 1
   ctx.restore()
 }
