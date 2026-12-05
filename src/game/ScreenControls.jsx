@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import TouchPad from './TouchPad.jsx'
 import { SCREEN } from './index.js'
+import { blockPageZoom } from '../noZoom.js'
 
 // The iPad app's touch layer. The TV picture is HTML placed in 3D on the set (CSS3DRenderer), and
 // taps on it are not reliably hit-tested, so while the game is played full screen this flat layer
@@ -10,6 +11,9 @@ import { SCREEN } from './index.js'
 export default function ScreenControls({ game, feedEl, active, onHome }) {
   const layer = useRef()
   const [box, setBox] = useState(null)
+
+  // the iPad in a browser: no double-tap zoom while playing (the app's web view never zooms)
+  useEffect(() => (active ? blockPageZoom() : undefined), [active])
 
   useEffect(() => {
     if (!active || !feedEl) return

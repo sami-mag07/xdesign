@@ -3,6 +3,7 @@ import GameFeed from './game/GameFeed.jsx'
 import TouchPad from './game/TouchPad.jsx'
 import { SCREEN } from './game/index.js'
 import { hideBoot } from './boot.js'
+import { blockPageZoom } from './noZoom.js'
 import './game/touch.css'
 import './phone.css'
 
@@ -18,6 +19,8 @@ export default function PhonePlay() {
   const [game, setGame] = useState(null)
   const [box, setBox] = useState(null)
   const [round, setRound] = useState(0)
+
+  useEffect(() => blockPageZoom(), [])
 
   useEffect(() => {
     hideBoot()
