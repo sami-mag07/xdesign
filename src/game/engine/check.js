@@ -558,12 +558,20 @@ function returnRule() {
     const back = near(plain.state.b[0].x, 616, 0.01) && near(plain.state.b[0].y, FLOOR - 96, 0.01)
     check(`return rule: lost crate goes home after 2 s${tag}`, plain.events.length === 1 && plain.events[0].id === 'small' && plain.events[0].at > 1.9 && plain.events[0].at < 3.2 && back && plain.worst < 0.6, plain.events.map((e) => fmt(e.at, 2)).join(' ') || 'no event')
 
-    const blocked = drop(build(), flipped, () => '')
-    const inTheWay = blocked.state.p.x + PLAYER_W > 616 && blocked.state.p.x < 648 && near(blocked.state.p.feet, FLOOR - 64)
-    check(`return rule: waits while the figure is on the start position${tag}`, inTheWay && blocked.events.length === 0 && near(blocked.state.b[0].y, FLOOR - 32, 0.01), `figure at ${fmt(blocked.state.p.x)}`)
+    const blocked = drop(build(), flipped, (s, t) => (t > 6 ? 'R' : s.p.x >= 600 && s.p.x <= 636 && s.p.feet <= FLOOR - 63.5 ? '' : s.p.x > 636 ? pulse('L', 'LJ')(s, t) : pulse('R', 'RJ')(s, t)))
+    check(`return rule: waits while the figure is on the start position${tag}`, blocked.events.length === 1 && blocked.events[0].at > 6, blocked.events.map((e) => fmt(e.at, 2)).join(' ') || 'no event')
 
-    const moved = drop(build(), flipped, (s, t) => (t < 6 ? 'L' : ''))
-    check(`return rule: a crate that keeps being pushed does not return${tag}`, moved.events.every((e) => e.at > 6))
+    const pushedAround = makeLevel({ lost: [{ x: 300, y: 0, w: 1200, h: FLOOR }], bodies: [{ id: 'c', kind: 'crate', x: 400, y: FLOOR - 32, w: 32, h: 32, returns: true }] })
+    const times = []
+    simulate(flipped ? mirrorLevel(pushedAround) : pushedAround, {
+      seconds: 9,
+      flipped,
+      keys: (s, t) => (t > 0.5 && t < 5 ? 'R' : ''),
+      watch: (s, t) => {
+        for (const e of s.events) if (e.type === 'return') times.push(t)
+      },
+    })
+    check(`return rule: a crate that keeps being pushed does not return${tag}`, times.length === 1 && times[0] > 6.9 && times[0] < 7.3, times.map((t) => fmt(t, 2)).join(' ') || 'no event')
   }
 
   const outside = makeLevel({ lost: [{ x: 1000, y: 0, w: 100, h: FLOOR }], bodies: [{ id: 'c', kind: 'crate', x: 400, y: FLOOR - 32, w: 32, h: 32, returns: true }] })
