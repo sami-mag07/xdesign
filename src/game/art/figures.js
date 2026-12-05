@@ -1,5 +1,6 @@
 import { characters } from '../characters.js'
 import { PAL, mix, css, fill, face, box, pawn, faceMarks } from './kit.js'
+import { asset } from '../../asset.js'
 
 const HEIGHT = 46
 const MAX_WIDTH = 62
@@ -27,7 +28,7 @@ function load(entry, types) {
     entry.image = img
   }
   img.onerror = () => load(entry, types.slice(1))
-  img.src = `${entry.source}.${types[0]}`
+  img.src = asset(`${entry.source}.${types[0]}`)
 }
 
 for (const c of characters) {

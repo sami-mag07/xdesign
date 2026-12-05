@@ -7,8 +7,9 @@ import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLigh
 import { deinterleaveGeometry, mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { createCRTMaterial } from './crtMaterial.js'
 import { playCRTSound } from './crtSound.js'
+import { asset } from './asset.js'
 
-const MODEL_URL = '/models/retro_bedroom.glb'
+const MODEL_URL = asset('/models/retro_bedroom.glb')
 
 // Meshes that should not block the sun (the glowing pane behind the window).
 const NO_SHADOW = new Set(['WinPane'])

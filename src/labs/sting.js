@@ -1,8 +1,9 @@
 // The logo intro's jingle, started together with the animation (about 4 s, the length of the
 // CSS timeline in labs.css). "Positive Orchestral Jingle" by sergequadrado, Freesound #455606.
 import { sharedAudio } from './media.js'
+import { asset } from '../asset.js'
 
-const JINGLE = '/audio/intro-jingle.mp3'
+const JINGLE = asset('/audio/intro-jingle.mp3')
 
 export function playSting() {
   // shared so Play can unlock it on iOS (media.js), which also swaps its source for silence

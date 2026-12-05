@@ -37,7 +37,12 @@ const DEBUG = new URLSearchParams(window.location.search).has('debug')
 // the TV, the set switches on, then the camera pushes into the screen and the game is played full
 // screen by touch (ScreenControls, a touch layer laid over the TV picture), with a home button
 // back out to the room.
-const APP = new URLSearchParams(window.location.search).has('app')
+// The app experience (the room, the Imaginate title card, the game pushed into the TV) is what the
+// web app shows everyone now; ?classic brings back the old start (the news show), as do ?debug and
+// ?channel=. Touch devices get touch wording and buttons, laptops keep the keyboard words.
+const PARAMS = new URLSearchParams(window.location.search)
+const APP = PARAMS.has('app') || !(PARAMS.has('classic') || PARAMS.has('debug') || PARAMS.has('channel'))
+const TOUCH = PARAMS.has('app') || window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0
 const RAMP_MODES = [
   ['ability', 'Pen for everyone'],
   ['fields', 'Fields at walls'],
@@ -252,7 +257,7 @@ export default function App() {
   const feedEl = useMemo(() => document.createElement('div'), [])
   const feed =
     channel === 'game' ? (
-      <GameFeed touch={APP} onGame={setGame} startLevel={startLevel} pathMode={APP ? ramps : undefined} />
+      <GameFeed touch={APP && TOUCH} onGame={setGame} startLevel={startLevel} pathMode={APP ? ramps : undefined} />
     ) : channel === 'logo' ? (
       <div className="labs tv-labs">
         <Intro key={`${logoTheme}-${logoTake}`} theme={logoTheme} />
