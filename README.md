@@ -76,7 +76,9 @@ The engine owns one state object and hands it to the others every frame:
 state = {
   time,
   phase,
-  player: { x, y, vx, vy, onGround, facing, squash, pushing },
+  phaseTime,
+  finished,
+  player: { x, y, w, h, vx, vy, onGround, facing, squash, pushing, grabbing },
   bodies: [{ id, kind, x, y, w, h }],
   pots: [{ id, x, y, done }],
   villain: { x, y, visible },
@@ -86,7 +88,31 @@ state = {
 }
 ```
 
-`phase` is `intro`, `play` or `end`. `color` goes from 0 to 1 and is the share of the world that is painted. `events` holds what happened in this frame and is emptied by the engine after drawing: `paint` with a position and radius, `pot` with the pot id, `land`, `hop`, `push`, `drain`.
+All `x` and `y` are top-left corners. The player is 24 by 30, a pot is a 32 by 32 touch box.
+
+`phase` is `intro`, `play` or `end`. The end phase starts when every pot is done, `finished` turns true after its 10 seconds, the figure can keep hopping in it. `color` goes from 0 to 1 and is the share of the world that is painted.
+
+`squash` is 1 at rest, down to 0.55 when squashed, up to 1.4 when stretched. Draw the height times `squash` and the width divided by it, anchored at the feet.
+
+`events` holds what happened in this frame, the engine empties it at the start of the next update:
+
+| Event | Fields |
+|---|---|
+| `paint` | `x`, `y` at the feet, `r` |
+| `pot` | `id`, `x`, `y`, `r` |
+| `hop` | `x`, `y`, `r` is 1 for a hop and 2 for a jump |
+| `land` | `x`, `y`, `r` from 0.2 to 1 as impact, with `id` when a body landed |
+| `push` | `id`, `x`, `y`, at most every 0.3 seconds while a body moves |
+| `drain` | `x`, `y` at the villain, `r` is the duration in seconds |
+| `respawn` | `x`, `y` after a fall |
+
+Movement, for level design: a hop is 13 high at 127 pixels a second, a jump is 82 high (25 on a tap) and 120 wide, pushing runs at 70 and pulling at 60 pixels a second. Ledges of 64 and gaps of 96 are reachable. The numbers sit in `TUNING` in the engine.
+
+The level's `intro` is `{ duration, villainPath: [{ t, x, y }], drainAt, drainDuration, cameraPath }`, an optional `outro` is `{ duration, villainPath }`. Bodies take an optional `mass` and `pushable`. The engine does not read `zones`, they are for the renderer.
+
+Keys: arrows or A and D, jump on Space, Up or W, grab on Shift or X.
+
+`tv.html?look` shows the art look test instead of the game, `tv.html?testlevel` runs the engine's small test level.
 
 | Module | Exports |
 |---|---|
