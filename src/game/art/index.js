@@ -3,7 +3,7 @@ import {
   css, mix, rng, makeCanvas, fill, box, disc, ground, pile, crate, pawnShadow, buildOverlay, createMatte,
 } from './kit.js'
 import {
-  bigTree, branch, bud, budShape, grownBranch, stump, fern, leafBranch, flower, flowerHead, flowerPose, mushroom, log, cloudPlatform, towerCrane, hut, bucket, owl, animal, driftLeaf, FLOWER_TONES,
+  bigTree, branch, limb, budShape, stump, fern, leafBranch, flower, flowerHead, flowerPose, mushroom, log, cloudPlatform, towerCrane, hut, bucket, owl, animal, driftLeaf, FLOWER_TONES,
 } from './forest.js'
 import { drawSkyLayer, drawFarLayer, drawMidLayer, drawNearLayer, drawShaftLayer, drawFrontLayer } from './scenery.js'
 import { createPaintMask } from './mask.js'
@@ -595,44 +595,20 @@ function createScene(level) {
       const grown = state.branches ?? []
       const energy = grown.length ? grown.reduce((n, g) => n + clamp(g.growth ?? 0, 0, 1), 0) / grown.length : 1
       bigTree(ctx, theme, level.tree.x, level.tree.y + 12, treeHeight(level), 1 - ease(energy))
-      grown.forEach((g, i) => {
+      grown.forEach(g => {
         const source = (state.buds ?? []).find(item => item.id === g.id)
-        const leaf = source?.strokes?.length ? toneOf(source.strokes[0].color, null) : null
-        grownBranch(ctx, theme, g.x, g.y, g.w, g.h ?? 16, level.tree.x, g.growth ?? 0, leaf)
+        if (!source) return
+        const leaf = source.strokes?.length ? toneOf(source.strokes[0].color, null) : null
+        limb(ctx, theme, level.tree.x, source, g, g.growth ?? 0, leaf)
+        if (!source.painted) {
+          const w = source.w ?? 32
+          const h = source.h ?? 32
+          ctx.fillStyle = css(theme.ink(PAL.grass))
+          ctx.beginPath()
+          budShape(ctx, source.x + w / 2, source.y + h / 2, Math.min(w, h) * 0.5, level.tree.x < g.x + g.w / 2 ? 1 : -1)
+          ctx.fill()
+        }
       })
-      for (const item of state.buds ?? []) {
-        if (item.painted) continue
-        bud(ctx, theme, item.x, item.y, item.w ?? 32, item.h ?? 32, level.tree.x)
-      }
-    }
-    const distant = { ...theme, ink: c => mix(theme.ink(c), theme.ink(PAL.mist), 0.38), light: false, moon: false }
-    for (const b of state.bodies ?? []) {
-      if (!b.background || b.kind === 'crane') continue
-      ctx.save()
-      ctx.translate(b.x + b.w / 2, b.y + b.h)
-      ctx.scale(0.82, 0.82)
-      ctx.translate(-b.x - b.w / 2, -b.y - b.h)
-      drawBody(ctx, distant, b)
-      ctx.restore()
-    }
-    ctx.restore()
-    back('play', 1)
-    ctx.fillStyle = css(theme.ink(TONE.earthLow))
-    ctx.fillRect(-VIEW_W, worldH - camY - 1, VIEW_W * 3, VIEW_H * 2)
-    ctx.save()
-    ctx.translate(-camX, -camY)
-    if (hutBox && level.night && night > 0.3) {
-      const glow = clamp(night * 1.6 - 0.3, 0, 1)
-      const wx = hutBox.x + HUT_BOX.w * (1 - doorAt - 0.1 * Math.sign(0.5 - doorAt))
-      const lean = doorAt > 0.5 ? -1 : 1
-      ctx.fillStyle = css(WINDOW_LIGHT, 0.3 * glow)
-      ctx.beginPath()
-      ctx.moveTo(wx - 15, hutBox.base - 41)
-      ctx.lineTo(wx + 15, hutBox.base - 41)
-      ctx.lineTo(wx + 15 + lean * 96 + 26, hutBox.base + 16)
-      ctx.lineTo(wx - 15 + lean * 96 - 26, hutBox.base + 16)
-      ctx.closePath()
-      ctx.fill()
     }
     drawFlowers(ctx, theme, state, flowers, camX)
     for (const b of state.bodies ?? []) {
@@ -738,7 +714,8 @@ function createScene(level) {
         if (item.painted) continue
         const w = item.w ?? 32
         const h = item.h ?? 32
-        const out = level.tree.x < item.x + w / 2 ? 1 : -1
+        const rect = (state.branches ?? []).find(g => g.id === item.id)
+        const out = level.tree.x < (rect ? rect.x + rect.w / 2 : item.x + w / 2) ? 1 : -1
         ctx.save()
         ctx.beginPath()
         budShape(ctx, item.x + w / 2, item.y + h / 2, Math.min(w, h) * 0.5, out)

@@ -253,6 +253,59 @@ export function budShape(ctx, cx, cy, r, out) {
   ctx.closePath()
 }
 
+export function limb(ctx, th, trunkX, budBox, rect, growth, leafTone) {
+  const g = Math.max(0, Math.min(1, growth))
+  const k = g * g * (3 - 2 * g)
+  const h = rect.h ?? 16
+  const out = trunkX < rect.x + rect.w / 2 ? 1 : -1
+  const ax = trunkX + out * 18
+  const ay = rect.y + h / 2
+  const restX = budBox.x + (budBox.w ?? 32) / 2 - out * 6
+  const restY = budBox.y + (budBox.h ?? 32) / 2 + 6
+  const endX = out > 0 ? rect.x + rect.w : rect.x
+  const tx = restX + (endX - restX) * k
+  const ty = restY + (ay - restY) * k
+  const sagX = (ax + tx) / 2
+  const sagY = (ay + ty) / 2 + (1 - k) * (26 + Math.abs(tx - ax) * 0.12)
+  const bark = th.ink(mix(PAL.deep, PAL.ink, 0.25))
+  const left = []
+  const right = []
+  for (let i = 0; i <= 14; i++) {
+    const s2 = i / 14
+    const u = 1 - s2
+    const px = u * u * ax + 2 * u * s2 * sagX + s2 * s2 * tx
+    const py = u * u * ay + 2 * u * s2 * sagY + s2 * s2 * ty
+    const dx = 2 * u * (sagX - ax) + 2 * s2 * (tx - sagX)
+    const dy = 2 * u * (sagY - ay) + 2 * s2 * (ty - sagY)
+    const len = Math.hypot(dx, dy) || 1
+    const half = ((17 - 11 * s2) * (1 - k) + h * k) / 2
+    left.push([px - (dy / len) * half, py + (dx / len) * half])
+    right.push([px + (dy / len) * half, py - (dx / len) * half])
+  }
+  const tone = k >= 1 ? th.ink(TONE.wood) : mix(bark, th.ink(TONE.wood), k)
+  ctx.fillStyle = css(tone)
+  ctx.beginPath()
+  left.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)))
+  right.reverse().forEach(([px, py]) => ctx.lineTo(px, py))
+  ctx.closePath()
+  ctx.fill()
+  ctx.beginPath()
+  ctx.arc(tx, ty, ((6 * (1 - k) + h * k) / 2), 0, Math.PI * 2)
+  ctx.fill()
+  if (k >= 1) solid(ctx, th, box(rect.x, rect.y, rect.w, h, h / 2), TONE.wood, SUN)
+  const leaf = Math.max(0, (g - 0.35) / 0.65)
+  if (leaf <= 0) return { x: tx, y: ty, out }
+  const pop = leaf < 1 ? 1 + 0.25 * Math.sin(leaf * Math.PI) : 1
+  ctx.fillStyle = css(leafTone ?? th.ink(PAL.grass))
+  ctx.beginPath()
+  for (const [dx, dy, rx, ry, rot] of [[-4, -9, 17, 10, 0.3], [12, 1, 15, 8, 0.6], [-30, -8, 13, 7, -0.3], [-56, -6, 11, 6, 0.2]]) {
+    ctx.moveTo(tx + out * dx, ty + dy)
+    ctx.ellipse(tx + out * dx, ty + dy, rx * leaf * pop, ry * leaf * pop, out * rot, 0, Math.PI * 2)
+  }
+  ctx.fill()
+  return { x: tx, y: ty, out }
+}
+
 export function grownBranch(ctx, th, x, y, w, h, trunkX, growth, leafTone) {
   const out = trunkX < x + w / 2 ? 1 : -1
   const inner = out > 0 ? x : x + w
