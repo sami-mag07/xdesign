@@ -60,15 +60,23 @@ The character and the world are our own. Other games are a reference for pacing 
 
 Everything on screen is in English. The world is a meadow in a forest, by day. The villain is an owl of our own design with a vacuum cleaner without a brand.
 
-| Beat | Seconds | What happens |
+The story runs over two levels. The full plan with open questions is in `docs/LEVEL_PLAN.md`.
+
+| Level | Beat | What happens |
 |---|---|---|
-| Menu | before the clock | Dark blue screen with the title. Left and right pick a character, Enter starts the story. Characters differ in one ability, for example a double jump or more strength. |
-| 1 Meadow | 0 to 12 | The meadow is full of bright flowers. The owl swoops in, a speech bubble, the vacuum pulls every colour out of the world. The owl leaves. |
-| 2 Sad | 12 to 20 | The figure turns sad, the camera moves in, bubble "I don't know what to do...", the camera moves out. A brush with a palette appears bottom right, a sign shows the key V. |
-| 3 Energy | 20 to 40 | Bubble "Out of energy. Paint the flowers." V opens creative mode. Painting the grey flowers fills the energy. |
-| 4 Planks | 40 to 65 | The owl comes back, glares and throws planks across the way. In creative mode the planks can be dragged aside, or the player draws a crane and a crane appears and lifts them into the background. |
-| 5 Clouds | 65 to 100 | A short jump and run over a gap. In creative mode the clouds light up as movable and are arranged as steps. |
-| 6 Colour | 100 to 120 | The owl sits at a tree. The figure reaches it, the owl flies off and leaves the paint bucket. The figure jumps in, the screen shakes and goes dark, then the whole world is in colour and a few animals dance. |
+| Menu | | Dark blue screen, the title in arcade lettering, text only. Left and right pick a character, Enter starts. |
+| 1 The Grey Forest | `meadow` | The meadow is full of bright flowers. The owl swoops in, a bubble, the vacuum pulls every colour out. The owl leaves. |
+| | `sad` | The figure turns sad, the camera moves in on it, bubble "I don't know what to do...", the camera moves out. The brush and the V sign appear. |
+| | `energy` | Bubble "Out of energy. Paint the flowers." V opens creative mode. The player paints the grey flowers freely, they keep the strokes. |
+| | `planks` | The owl comes back and throws planks across the path. The player draws a crane, the crane appears and lifts them away. |
+| | `run` | A jump and run to the right with a gap crossed on movable clouds. Day turns slowly into night with the distance: sky and light shift, stars and fireflies come out. |
+| | `hut` | At night a wooden hut. Up at the door, the figure walks in, the screen fades, it sleeps. Level 1 is done. |
+| 2 The Owl's Tree | `morning` | Morning, the figure comes out of the hut. The world is still grey. |
+| | `climb` | A jump and run upwards into a big tree, branches as platforms. The owl sits at the top. |
+| | `owl` | The figure reaches the owl. Working version: the owl is grey and sad itself, the player paints it a flower as a gift, the owl softens, drops the bucket and flies off. |
+| | `colour` | The figure grabs the colour. It shoots up into the sky and bursts, colour rains back over the whole world, animals dance. End of the demo. |
+
+For the two-minute pitch Level 1 comes first. Level 2 follows once Level 1 plays from start to end.
 
 Creative mode is a focus mode: the world dims a little, everything that can be moved or painted lights up, a cursor appears. Arrow keys or the mouse move the cursor, Space or a click grabs, drops and paints. V leaves it again. While it is open the figure stands still.
 
@@ -85,6 +93,8 @@ The engine owns one state object and hands it to the others every frame:
 ```js
 state = {
   time,
+  level,
+  night,
   beat,
   beatTime,
   finished,
@@ -105,7 +115,7 @@ state = {
 }
 ```
 
-`beat` is `meadow`, `sad`, `energy`, `planks`, `clouds`, `colour` or `done`, `beatTime` counts seconds inside it. `mode` is `play` or `creative`. `mood` is `happy`, `neutral`, `sad` for the figure and `smug`, `angry`, `scared` for the owl. `energy` and `color` go from 0 to 1. `bubble` is null when nobody speaks, `who` is `owl`, `player` or `hint`. Body kinds: `crate`, `plank`, `cloud`, `crane`.
+`beat` is one of the ids in the table above or `done`, `beatTime` counts seconds inside it. `level` is 0 or 1. `night` goes from 0 by day to 1 at night and follows the figure's x between two positions the level names. `mode` is `play` or `creative`. `mood` is `happy`, `neutral`, `sad` for the figure and `smug`, `angry`, `scared` for the owl. `energy` and `color` go from 0 to 1. `bubble` is null when nobody speaks, `who` is `owl`, `player` or `hint`. Body kinds: `crate`, `plank`, `cloud`, `crane`.
 
 `input` is `{ left, right, up, down, jump, grab, creative, action, pointer: { x, y, down } }`. `creative` is the V key, `action` is Space inside creative mode, `pointer` is in screen pixels and null without a mouse.
 
@@ -156,8 +166,8 @@ Keys: arrows or A and D, jump on Space, Up or W, grab on Shift or X, creative mo
 
 | Module | Exports |
 |---|---|
-| `src/game/engine/index.js` | `createEngine({ level, character })` returning `{ state, update(dt, input) }` |
-| `src/game/level/index.js` | `level`, see below |
+| `src/game/engine/index.js` | `createEngine({ levels, character, recognize })` returning `{ state, update(dt, input) }`, it switches levels itself |
+| `src/game/level/index.js` | `levels`, a list of two levels, see below |
 | `src/game/art/index.js` | `createRenderer({ level })` returning `{ draw(ctx, state) }` and `drawCharacter(ctx, id, x, y, scale, mood)` for the menu |
 | `src/game/ui/index.js` | `drawHud(ctx, state)` with energy, bubbles, sign and palette, and `drawMenu(ctx, menu)` with `menu` as `{ characters, index, time }` |
 | `src/game/sound/index.js` | `createSound()` returning `{ handle(events), setMuted(muted) }` |
