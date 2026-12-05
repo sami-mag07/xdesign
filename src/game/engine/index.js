@@ -261,6 +261,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     owlStart: 0,
     owlVacuum: false,
     bubbleUntil: Infinity,
+    idle: null,
     cam: null,
     camUntil: Infinity,
     camChanged: -10,
@@ -1130,12 +1131,39 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     if (label === 'crane') startCrane()
   }
 
+  function showBubble(bubble) {
+    state.bubble = { who: bubble.who, text: bubble.text }
+    director.bubbleUntil = bubble.for ? state.time + bubble.for : Infinity
+    const at = bubble.who === 'owl' ? owl : player
+    emit('bubble', centerX(at), at.y, { id: bubble.who })
+  }
+
+  function stepIdle() {
+    const idle = director.idle
+    if (!idle) return
+    const total = flowers.reduce((sum, f) => sum + f.progress, 0)
+    if (total > idle.total) {
+      idle.clock = 0
+      idle.due = idle.after
+    }
+    idle.total = total
+    idle.clock += STEP
+    if (idle.clock < idle.due || state.bubble) return
+    showBubble(idle.bubble)
+    idle.due = idle.clock + idle.every
+  }
+
   function runStep(step) {
     const now = state.time
     if ('lock' in step) director.lock = Boolean(step.lock)
     if ('creative' in step) {
       director.creative = Boolean(step.creative)
       director.creativeZoom = step.creative?.zoom ?? T.creativeZoom
+    }
+    if ('idle' in step) {
+      director.idle = step.idle
+        ? { after: step.idle.after ?? 12, every: step.idle.every ?? 20, bubble: step.idle.bubble, clock: 0, due: step.idle.after ?? 12, total: flowers.reduce((sum, f) => sum + f.progress, 0) }
+        : null
     }
     if ('hint' in step) {
       director.hint = (typeof step.hint === 'string' ? step.hint : step.hint?.text) ?? null
@@ -1175,10 +1203,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       if (!step.bubble) {
         state.bubble = null
       } else {
-        state.bubble = { who: step.bubble.who, text: step.bubble.text }
-        director.bubbleUntil = step.bubble.for ? now + step.bubble.for : Infinity
-        const at = step.bubble.who === 'owl' ? owl : player
-        emit('bubble', centerX(at), at.y, { id: step.bubble.who })
+        showBubble(step.bubble)
       }
     }
     if ('camera' in step) {
@@ -1274,6 +1299,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     }
 
     if (state.bubble && now >= director.bubbleUntil) state.bubble = null
+    stepIdle()
     if (director.cam && now >= director.camUntil) {
       director.cam = null
       director.camChanged = now

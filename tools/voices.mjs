@@ -23,9 +23,10 @@ async function lines() {
   for (const level of levels) {
     for (const beat of level.beats ?? []) {
       for (const step of beat.script ?? []) {
-        const b = step.bubble
-        if (!b || !b.text || b.who === 'hint' || /^z+$/i.test(b.text)) continue
-        found.set(`${b.who}:${b.text}`, { who: b.who, text: b.text, file: `${b.who}-${slug(b.text)}.mp3` })
+        for (const b of [step.bubble, step.idle?.bubble]) {
+          if (!b || !b.text || b.who === 'hint' || /^z+$/i.test(b.text)) continue
+          found.set(`${b.who}:${b.text}`, { who: b.who, text: b.text, file: `${b.who}-${slug(b.text)}.mp3` })
+        }
       }
     }
   }

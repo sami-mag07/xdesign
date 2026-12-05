@@ -1663,6 +1663,39 @@ function hintChecks() {
   check('hint: a drawing area is announced, as a gift in the owl beat', before === 'PRESS V TO CHANGE THE WORLD' && gift.state.hint === 'DRAW A GIFT FOR THE OWL   V = BACK', `${before} | ${gift.state.hint}`)
 }
 
+function idleChecks() {
+  const tease = { who: 'owl', text: 'Still no colour?', for: 2 }
+  const level = makeLevel({
+    spawnX: 500,
+    flowers: [{ id: 'f1', x: 420, y: FLOOR - 32 }, { id: 'f2', x: 560, y: FLOOR - 32 }],
+    beats: [
+      { id: 'energy', at: 0, until: 9, script: [{ t: 0, creative: true, palette: true, owl: { path: [{ t: 0, x: 700, y: 200 }] } }, { t: 0, idle: { after: 3, every: 4, bubble: tease } }, { t: 4, bubble: { who: 'player', text: 'Hm.', for: 3.5 } }] },
+      { id: 'energy', at: 9, until: 40, script: [] },
+      { id: 'run', at: 40, until: Infinity, script: [{ t: 0, idle: null }] },
+    ],
+  })
+  const d = driver(level)
+  const times = () => d.log.filter((e) => e.type === 'bubble' && e.id === 'owl').map((e) => e.time)
+  d.tick('', null, 60 * 12)
+  const first = times()
+  const replaced = d.log.filter((e) => e.type === 'bubble').map((e) => `${e.id}@${fmt(e.time, 1)}`).join(' ')
+  check('idle: the bubble comes after the wait, then again at the interval, and waits for a showing bubble to end', first.length === 3 && near(first[0], 3, 0.05) && near(first[1], 7.5, 0.05) && near(first[2], 11.5, 0.05), replaced)
+  d.tap('V')
+  d.at(424, FLOOR - 16, false, 20)
+  d.at(424, FLOOR - 16, true, 2)
+  d.at(430, FLOOR - 16, true, 2)
+  d.at(430, FLOOR - 60, false, 2)
+  const paintedAt = d.state.time
+  const before = times().length
+  d.tick('', null, 60 * 8)
+  const after = times().slice(before)
+  check('idle: progress on a flower resets the clock, also across an entry change', after.length === 2 && near(after[0] - paintedAt, 3, 0.2) && near(after[1] - after[0], 4, 0.1) && d.state.beat === 'energy', after.map((t) => fmt(t - paintedAt, 2)).join(' '))
+  d.until((s) => s.beat === 'run', '', 30)
+  const atEnd = times().length
+  d.tick('', null, 60 * 10)
+  check('idle: idle null switches it off', times().length === atEnd)
+}
+
 movementMetrics()
 crateMetrics()
 hangChecks()
@@ -1673,6 +1706,7 @@ pitPuzzle()
 cameraChecks()
 
 zoomChecks()
+idleChecks()
 hintChecks()
 paintReachChecks()
 leaveChecks()
