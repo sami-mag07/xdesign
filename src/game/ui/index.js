@@ -99,18 +99,47 @@ function drawHint(ctx, state) {
 }
 
 function drawSign(ctx, state) {
-  const { sign } = state
-  if (!sign?.visible) return
-  const p = toScreen(state, sign.x, sign.y)
+  if (state.mode === 'creative' || state.player?.visible === false) return
+  const offered = state.sign?.visible || /PRESS V/.test(hintFor(state) ?? '')
+  if (!offered) return
+  const key = state.sign?.visible && state.sign.key ? state.sign.key : 'V'
   const zoom = state.camera.zoom || 1
-  const bob = Math.sin(state.time * 3) * 2
-  ctx.fillStyle = '#7a4b2a'
-  ctx.fillRect(p.x - 2 * zoom, p.y - 6 * zoom, 4 * zoom, 30 * zoom)
-  ctx.fillStyle = GOLD
+  const head = toScreen(state, state.player.x + state.player.w / 2, state.player.y)
+  const beat = (state.time * 1.1) % 1
+  const press = beat < 0.18 ? Math.sin((beat / 0.18) * Math.PI) : 0
+  const float = Math.sin(state.time * 2) * 2
+  const size = 34
+  const x = Math.max(size / 2 + 6, Math.min(W - size / 2 - 6, head.x))
+  const y = Math.max(40, head.y - 46 * zoom - size + float)
+  const depth = 7
+  ctx.fillStyle = INK
+  ctx.globalAlpha = 0.35
   ctx.beginPath()
-  ctx.roundRect(p.x - 15 * zoom, p.y - 30 * zoom + bob, 30 * zoom, 26 * zoom, 5 * zoom)
+  ctx.roundRect(x - size / 2 + 2, y + depth + 3, size, size, 8)
   ctx.fill()
-  text(ctx, sign.key, p.x + 1, p.y - 16 * zoom + bob, 12 * zoom, INK)
+  ctx.globalAlpha = 1
+  ctx.fillStyle = '#c9a25a'
+  ctx.beginPath()
+  ctx.roundRect(x - size / 2, y + depth, size, size, 8)
+  ctx.fill()
+  const top = y + press * (depth - 2)
+  ctx.fillStyle = PAPER
+  ctx.beginPath()
+  ctx.roundRect(x - size / 2, top, size, size, 8)
+  ctx.fill()
+  ctx.fillStyle = '#ffffff'
+  ctx.globalAlpha = 0.7
+  ctx.beginPath()
+  ctx.roundRect(x - size / 2 + 4, top + 3, size - 8, 5, 3)
+  ctx.fill()
+  ctx.globalAlpha = 1
+  text(ctx, key, x + 1, top + size / 2 + 2, 16, INK)
+  ctx.fillStyle = PAPER
+  ctx.beginPath()
+  ctx.moveTo(x - 6, y + depth + size - 1)
+  ctx.lineTo(x + 6, y + depth + size - 1)
+  ctx.lineTo(x, y + depth + size + 8)
+  ctx.fill()
 }
 
 function drawEnergy(ctx, state) {
