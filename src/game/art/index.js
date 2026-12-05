@@ -1,12 +1,13 @@
 import {
   PAL, TONE, MOON, SKY_MORNING, COLOUR, GREY_BACK, GREY_NEAR, GREY_PLAY, DUSK, NIGHT, NIGHT_GREY, blend,
-  css, mix, rng, makeCanvas, fill, box, disc, ground, pile, crate, pawn, pawnShadow, buildOverlay, createMatte,
+  css, mix, rng, makeCanvas, fill, box, disc, ground, pile, crate, pawnShadow, buildOverlay, createMatte,
 } from './kit.js'
 import {
   bigTree, branch, stump, fern, leafBranch, flower, flowerHead, flowerPose, mushroom, log, cloudPlatform, towerCrane, hut, bucket, owl, animal, driftLeaf, FLOWER_TONES,
 } from './forest.js'
 import { drawSkyLayer, drawFarLayer, drawMidLayer, drawNearLayer, drawShaftLayer, drawFrontLayer } from './scenery.js'
 import { createPaintMask } from './mask.js'
+import { figure } from './figures.js'
 
 const VIEW_W = 640
 const VIEW_H = 486
@@ -155,7 +156,7 @@ export function drawCharacter(ctx, id, x, y, scale = 1, mood = 'neutral') {
   ctx.save()
   ctx.translate(x, y)
   ctx.scale(scale, scale)
-  pawn(ctx, 0, 0, 1, 1, performance.now() / 1000, mood, id)
+  figure(ctx, id, 0, 0, 1, 1, performance.now() / 1000, mood, 0, true)
   ctx.restore()
 }
 
@@ -675,7 +676,7 @@ function createScene(level) {
     const facing = creative && cursor ? (cursor.x < px ? -1 : 1) : player.facing < 0 ? -1 : 1
     const squash = clamp(player.squash ?? 1, 0.5, 1.5)
     const aim = cursor ? Math.atan2(cursor.y - (feet - 15 * squash), cursor.x - (px + facing * 11)) - Math.PI / 2 : facing * -1.1
-    if (shown) pawn(ctx, px, feet, squash, facing, state.time, player.mood ?? 'neutral', player.character ?? 'pawn', tilt)
+    if (shown) figure(ctx, player.character ?? 'pawn', px, feet, squash, facing, state.time, player.mood ?? 'neutral', tilt, player.onGround && Math.abs(player.vx ?? 0) < 8)
     if (shown && creative) drawBrush(ctx, px + facing * 11, feet - 15 * squash, 0.5, aim, paint, false, state.time, 36)
 
     if (night > 0.6) {
@@ -785,7 +786,7 @@ function createScene(level) {
     ctx.translate(-camX, -camY)
     if (creative) {
       drawCreative(ctx, state, flowers, theme)
-      if (shown) pawn(ctx, px, feet, squash, facing, state.time, player.mood ?? 'neutral', player.character ?? 'pawn', tilt)
+      if (shown) figure(ctx, player.character ?? 'pawn', px, feet, squash, facing, state.time, player.mood ?? 'neutral', tilt, player.onGround && Math.abs(player.vx ?? 0) < 8)
       if (shown) drawBrush(ctx, px + facing * 11, feet - 15 * squash, 0.5, aim, paint, false, state.time, 36)
     }
     for (const b of state.bodies ?? []) {

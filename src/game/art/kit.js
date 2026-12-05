@@ -294,42 +294,53 @@ export function pawnShadow(ctx, x, y, lift = 0, alpha = 0.26, long = 1) {
   ctx.fill()
 }
 
-function drawFace(ctx, mood, facing, time) {
-  const ex = facing * 3
-  const blink = time % 3.7 < 0.13
+export function faceMarks(ctx, mood, blink, mouth = false) {
   ctx.fillStyle = css(PAL.ink)
   ctx.strokeStyle = css(PAL.ink)
   ctx.lineWidth = 1.5
   ctx.lineCap = 'round'
   if (mood === 'happy') {
     ctx.beginPath()
-    ctx.arc(ex - 3.6, -36.4, 2.2, Math.PI, Math.PI * 2)
-    ctx.moveTo(ex + 5.8, -36.4)
-    ctx.arc(ex + 3.6, -36.4, 2.2, 0, Math.PI, true)
-    ctx.moveTo(ex - 2.4, -32.6)
-    ctx.quadraticCurveTo(ex, -30.4, ex + 2.4, -32.6)
+    ctx.arc(-3.6, 0.6, 2.2, Math.PI, Math.PI * 2)
+    ctx.moveTo(5.8, 0.6)
+    ctx.arc(3.6, 0.6, 2.2, 0, Math.PI, true)
+    ctx.moveTo(-2.4, 4.4)
+    ctx.quadraticCurveTo(0, 6.6, 2.4, 4.4)
     ctx.stroke()
     return
   }
+  const low = mood === 'sad' ? 1 : 0
   if (blink) {
-    ctx.fillRect(ex - 5.4, -37.2, 3.8, 1.4)
-    ctx.fillRect(ex + 1.6, -37.2, 3.8, 1.4)
+    ctx.fillRect(-5.4, -0.2, 3.8, 1.4)
+    ctx.fillRect(1.6, -0.2, 3.8, 1.4)
   } else {
     ctx.beginPath()
-    ctx.ellipse(ex - 3.5, mood === 'sad' ? -36 : -37, 1.8, 2.3, 0, 0, Math.PI * 2)
-    ctx.ellipse(ex + 3.5, mood === 'sad' ? -36 : -37, 1.8, 2.3, 0, 0, Math.PI * 2)
+    ctx.ellipse(-3.5, low, 1.8, 2.3, 0, 0, Math.PI * 2)
+    ctx.ellipse(3.5, low, 1.8, 2.3, 0, 0, Math.PI * 2)
     ctx.fill()
   }
   if (mood === 'sad') {
     ctx.beginPath()
-    ctx.moveTo(ex - 6.4, -39.2)
-    ctx.lineTo(ex - 2, -41)
-    ctx.moveTo(ex + 6.4, -39.2)
-    ctx.lineTo(ex + 2, -41)
-    ctx.moveTo(ex - 2.2, -31)
-    ctx.quadraticCurveTo(ex, -32.8, ex + 2.2, -31)
+    ctx.moveTo(-6.4, -2.2)
+    ctx.lineTo(-2, -4)
+    ctx.moveTo(6.4, -2.2)
+    ctx.lineTo(2, -4)
+    ctx.moveTo(-2.2, 6)
+    ctx.quadraticCurveTo(0, 4.2, 2.2, 6)
+    ctx.stroke()
+  } else if (mouth) {
+    ctx.beginPath()
+    ctx.moveTo(-1.8, 4.8)
+    ctx.quadraticCurveTo(0, 5.8, 1.8, 4.8)
     ctx.stroke()
   }
+}
+
+function drawFace(ctx, mood, facing, time) {
+  ctx.save()
+  ctx.translate(facing * 3, -37)
+  faceMarks(ctx, mood, time % 3.7 < 0.13)
+  ctx.restore()
 }
 
 export function pawn(ctx, x, feet, squash, facing, time, mood = 'neutral', id = 'pawn', tilt = 0) {
