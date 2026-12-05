@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#3b3456" />
-    <title>xdesign</title>
-    <meta name="description" content="Real news, explained for kids in friendly cartoon stories. Made every week by an AI newsroom and presented by Olive the owl on a 90s TV in a 3D bedroom." />
+    <title>Paint It Back</title>
+    <meta name="description" content="An owl stole every colour. Paint the world back. A short 2D adventure on a retro TV in a 3D bedroom." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 
@@ -19,7 +19,7 @@
   <body>
     <!-- Loading screen, shown before any JS arrives. App drives the bar (--p) and fades it out once
          the room has loaded and rendered (src/boot.js). -->
-    <div id="boot" role="status" aria-label="Loading Little Big Questions">
+    <div id="boot" role="status" aria-label="Loading Paint It Back">
       <style>
         #boot {
           position: fixed;
@@ -104,40 +104,12 @@
           #boot * { animation: none !important; }
         }
       </style>
-      <!-- the logo mark (src/labs/brand.jsx): the question mark sways, its Earth dot bounces -->
-      <svg class="boot-mark" viewBox="30 0 150 262" aria-hidden="true">
-        <defs>
-          <clipPath id="boot-clip"><circle r="50" /></clipPath>
-          <radialGradient id="boot-shade" cx="35%" cy="30%" r="75%">
-            <stop offset="0" stop-color="#fff" stop-opacity="0.45" />
-            <stop offset="0.55" stop-color="#fff" stop-opacity="0" />
-            <stop offset="1" stop-color="#0b1b4a" stop-opacity="0.35" />
-          </radialGradient>
-        </defs>
-        <ellipse class="boot-shadow" cx="100" cy="254" rx="30" ry="6" fill="#000" />
-        <path class="boot-q" d="M52 70C52 34 80 16 108 16C142 16 160 40 160 66C160 92 140 104 122 114C106 123 100 134 100 152" fill="none" stroke="#ff6b5a" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" />
-        <g class="boot-globe">
-          <g transform="scale(0.6)">
-            <circle r="50" fill="#3fa7f5" />
-            <g clip-path="url(#boot-clip)" fill="#7ed957">
-              <path d="M-40 -25q10-15 25-8q12 6 6 18q-8 10-2 22q4 12-10 10q-14-4-16-18q-2-10-3-24z" />
-              <path d="M5 -38q18-8 30 2q8 8-2 14q-12 4-20-2q-10-4-8-14z" />
-              <path d="M14 4q14-6 24 4q6 12-4 24q-10 8-18-2q-8-12-2-26z" />
-              <path d="M-30 30q12-2 16 6q-4 8-14 6q-6-4-2-12z" />
-            </g>
-            <circle r="50" fill="url(#boot-shade)" />
-            <ellipse cx="-14" cy="-4" rx="5" ry="7" fill="#1d2350" />
-            <ellipse cx="14" cy="-4" rx="5" ry="7" fill="#1d2350" />
-            <path d="M-10 12q10 10 20 0" fill="none" stroke="#1d2350" stroke-width="4" stroke-linecap="round" />
-          </g>
-        </g>
-      </svg>
-      <p class="boot-title">Little <b>Big</b> Questions</p>
+      <p class="boot-title">Paint <b>It</b> Back</p>
       <div class="boot-bar"><i></i></div>
       <p class="boot-line">Tidying up the bedroom…</p>
       <script>
         ;(() => {
-          const lines = ['Tidying up the bedroom…', 'Warming up the TV…', 'Waking up Olive…', 'Checking the news…']
+          const lines = ['Tidying up the bedroom…', 'Warming up the TV…', 'Mixing the colours…', 'Waking the forest…']
           const el = document.querySelector('#boot .boot-line')
           let i = 0
           const timer = setInterval(() => {

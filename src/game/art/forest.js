@@ -210,7 +210,7 @@ export function driftLeaf(ctx, x, y, angle, tone) {
   ctx.restore()
 }
 
-export function bigTree(ctx, th, x, base, height, slump = 0) {
+export function bigTree(ctx, th, x, base, height, slump = 0, roof = null) {
   const bark = th.ink(mix(PAL.deep, PAL.ink, 0.25))
   const leaf = th.ink(PAL.petrol)
   const bend = slump * 46
@@ -221,6 +221,17 @@ export function bigTree(ctx, th, x, base, height, slump = 0) {
   fill(ctx, poly([[tx - 26, top + 150], [tx - 150, top + 126 + sag * 0.8], [tx - 154, top + 112 + sag * 0.8], [tx - 26, top + 104]], 5), bark)
   fill(ctx, poly([[tx + 28, top + 96], [tx + 120, top + 48 + sag * 0.9], [tx + 118, top + 34 + sag * 0.9], [tx + 28, top + 54]], 5), bark)
   const squash = 1 - slump * 0.3
+  if (roof) {
+    ctx.fillStyle = css(th.ink(mix(PAL.petrol, PAL.deep, 0.45)))
+    ctx.beginPath()
+    for (let i = 0, cx = roof.from; cx <= roof.to; i++, cx += 104) {
+      const r = 78 + 22 * Math.sin(i * 1.9)
+      const cy = roof.y + 14 * Math.sin(i * 1.3) + sag * 0.5
+      ctx.moveTo(cx + r, cy)
+      ctx.ellipse(cx, cy, r, r * 0.72 * squash, 0, 0, Math.PI * 2)
+    }
+    ctx.fill()
+  }
   ctx.fillStyle = css(leaf)
   ctx.beginPath()
   for (const [cx, cy, r] of [[tx + bend * 0.6, top - 20 + sag * 0.5, 96], [tx - 110, top + 10 + sag, 70], [tx + 110 + bend * 0.5, top + 4 + sag * 1.2, 76], [tx - 170, top + 110 + sag * 0.8, 30]]) {

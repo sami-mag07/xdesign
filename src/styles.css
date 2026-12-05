@@ -878,3 +878,17 @@ button {
 .tv-controls button.tvc-sound.on {
   background: rgba(125, 255, 138, 0.18);
 }
+
+.welcome-title {
+  margin: 0 0 14px;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 22px;
+  letter-spacing: 0.04em;
+  color: #f6b93b;
+  text-shadow: 3px 3px 0 #ee5a45;
+}
+
+.welcome-icon {
+  font-family: 'Press Start 2P', monospace;
+  color: #9fe0c4;
+}

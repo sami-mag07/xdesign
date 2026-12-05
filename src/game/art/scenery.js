@@ -26,7 +26,7 @@ export function drawMidLayer(ctx, th, width, height, r) {
   for (let x = 90; x < width; x += 200 + r() * 150, i++) {
     const kind = KINDS[(i + ((r() * 2) | 0)) % 3]
     const size = 54 + r() * 20
-    tree(ctx, th, kind, x, 392, 236 + r() * 70, size, PAL.teal, PAL.petrol, GLINT, (r() - 0.5) * 44)
+    tree(ctx, th, kind, x, 392, 250 + r() * 124, size, PAL.teal, PAL.petrol, GLINT, (r() - 0.5) * 44)
     if (r() < 0.45) tree(ctx, th, KINDS[(i + 1) % 3], x + size * 1.2, 392, 170 + r() * 40, size * 0.72, PAL.teal, PAL.petrol, GLINT, (r() - 0.5) * 30)
   }
 }
@@ -43,7 +43,23 @@ export function drawNearLayer(ctx, th, width, height, r) {
   }
 }
 
-export function drawFrontLayer(ctx, th, width, height, r) {
+function leafRoof(ctx, width, r, keep) {
+  const blocked = x => keep.some(([a, b]) => x > a - 70 && x < b + 70)
+  ctx.fillStyle = 'rgb(14,40,52)'
+  for (let x = -40; x < width + 40; x += 38 + r() * 18) {
+    const size = 30 + r() * 26
+    const drop = r() * 14
+    const twig = r() < 0.16
+    if (blocked(x) || Math.sin(x / 310 + 1.3) > 0.5) continue
+    ctx.beginPath()
+    ctx.ellipse(x, -12 + drop, size * 1.15, size, 0, 0, Math.PI * 2)
+    ctx.fill()
+    if (twig) leafBranch(ctx, x, 18 + drop, 62 + r() * 30, 1.05 + r() * 0.5)
+  }
+}
+
+export function drawFrontLayer(ctx, th, width, height, r, keep = null) {
+  if (keep) leafRoof(ctx, width, r, keep)
   let i = 0
   for (let x = 30; x < width; x += 250 + r() * 240, i++) {
     if (i % 3 === 0) {

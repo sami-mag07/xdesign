@@ -40,13 +40,13 @@ const InfoPanel = lazy(loadInfoPanel)
 
 // The welcome card: what the show is for, then the three things it wants kids to take away.
 const ABOUT = {
-  lead: 'Helping kids make sense of the big, sometimes scary things happening in the world.',
-  body: 'We take real news, like elections, wars or climate, and turn it into friendly cartoon stories: honest, never frightening.',
+  lead: 'An owl stole every colour. Paint the world back.',
+  body: 'A short adventure about creativity. Whatever you draw comes alive: flowers, clouds, even a crane.',
   // two lines each, so the three columns line up
   points: [
-    ['🌍', 'The world is\ncomplicated'],
-    ['🤝', 'People see it\ndifferently'],
-    ['❓', 'Your questions\nmatter'],
+    ['1', 'Paint the\nflowers'],
+    ['2', 'Draw what\nyou need'],
+    ['3', 'Bring the\ncolour back'],
   ],
 }
 
@@ -297,7 +297,7 @@ export default function App() {
 
       {ready && stage === 'welcome' && (
         <div className="welcome">
-          <Lockup layout="horizontal" tone="reverse" size={40} />
+          <p className="welcome-title">PAINT IT BACK</p>
           <h1 className="welcome-lead">{ABOUT.lead}</h1>
           <p>{ABOUT.body}</p>
           <ul className="welcome-points">

@@ -84,7 +84,6 @@ function openTops(s, solids) {
 function drawPlay(ctx, th, level) {
   const worldH = level.height ?? VIEW_H
   const perches = level.solids.filter(s => s.oneWay)
-  if (level.tree && !level.buds?.length) bigTree(ctx, th, level.tree.x, level.tree.y + 12, treeHeight(level))
   for (const s of perches) branch(ctx, th, s.x, s.y, s.w, s.h, level.tree ? level.tree.x : s.x + s.w / 2)
   if (level.perch) {
     const cx = level.perch.x + level.perch.w / 2
@@ -221,7 +220,14 @@ function createScene(level) {
   const grey = build(GREY_BACK, GREY_NEAR, GREY_PLAY, morning ? { ...GREY_BACK, sky: SKY_MORNING, greySky: dawn } : GREY_BACK)
   const colour = build(COLOUR, COLOUR, COLOUR, morning ? { ...COLOUR, sky: SKY_MORNING } : COLOUR)
   const skyTone = morning ? SKY_MORNING.top : PAL.sky
-  const front = layerCanvas(widthFor(DRIFT.front), VIEW_H, drawFrontLayer, COLOUR)
+  const tall = worldH > VIEW_H
+  const boxes = [
+    ...(level.beats ?? []).flatMap(b => (b.script ?? []).map(q => q.drawing).filter(Boolean)),
+    level.perch ? { x: level.perch.x - 90, w: (level.perch.w ?? 96) + 180 } : null,
+    level.door ? { x: level.door.x - 150, w: level.door.w + 220 } : null,
+  ].filter(Boolean)
+  const keepOut = boxes.map(b => [b.x * DRIFT.front - 288, (b.x + b.w) * DRIFT.front])
+  const front = layerCanvas(widthFor(DRIFT.front), VIEW_H, (c, th, w, h, r) => drawFrontLayer(c, th, w, h, r, tall ? null : keepOut), COLOUR)
   const frontNight = makeCanvas(front.width, front.height)
   {
     const fx = frontNight.getContext('2d')
@@ -243,7 +249,6 @@ function createScene(level) {
     return nightSets
   }
   if (level.night) nightSet()
-  const tall = worldH > VIEW_H
   const doorAt = level.door && level.door.x > HUT_BOX.w ? 0.76 : 0.24
   const hutBox = level.door ? { x: level.door.x + level.door.w / 2 - HUT_BOX.w * doorAt, base: level.door.y + level.door.h } : null
   const stars = Array.from({ length: STARS }, (_, i) => ({ x: (i * 197.3) % (VIEW_W + 40), y: 8 + ((i * 83.7) % 190), r: i % 7 === 0 ? 2.4 : i % 3 === 0 ? 1.5 : 0.9, phase: i * 1.7 }))
@@ -417,6 +422,9 @@ function createScene(level) {
     }
     level.solids.forEach(test)
     ;(state.bodies ?? []).forEach(test)
+    ;(state.branches ?? []).forEach(o => {
+      if ((o.growth ?? 0) >= 1) test(o)
+    })
     return best
   }
 
@@ -550,6 +558,22 @@ function createScene(level) {
         ctx.fill()
       }
     }
+    const flock = (state.time + 8) % 46
+    if (flock < 30 && night < 0.5) {
+      ctx.strokeStyle = css(theme.ink(PAL.petrol), 0.7)
+      ctx.lineWidth = 1.8
+      ctx.lineCap = 'round'
+      for (let i = 0; i < 3; i++) {
+        const bx = -30 + flock * 24 - i * 22 - (i % 2) * 6
+        const by = 74 + i * 13 + 10 * Math.sin(flock * 0.5 + i)
+        const flap = 2.5 + 2.5 * Math.sin(state.time * 6 + i * 1.4)
+        ctx.beginPath()
+        ctx.moveTo(bx - 6, by - flap)
+        ctx.quadraticCurveTo(bx - 3, by - flap - 2, bx, by)
+        ctx.quadraticCurveTo(bx + 3, by - flap - 2, bx + 6, by - flap)
+        ctx.stroke()
+      }
+    }
     if (night > 0.35) {
       const up = ease(clamp((night - 0.35) / 0.4, 0, 1))
       const mx = 452 - camX * 0.012
@@ -574,6 +598,7 @@ function createScene(level) {
       ctx.closePath()
       ctx.fill()
     }
+    haze(206, 22, 0.16, 4, 5.2)
     back('far', DRIFT.far, SWAY.far, 0)
     haze(286, 30, 0.34, 5, 0.6)
     back('mid', DRIFT.mid, SWAY.mid, 1.9)
@@ -587,14 +612,18 @@ function createScene(level) {
     haze(370, 16, 0.2, 9, 4)
     ctx.save()
     ctx.translate(-camX, -camY)
+    const grown = state.branches ?? []
+    if (level.tree) {
+      const energy = level.buds?.length && grown.length ? grown.reduce((n, g) => n + clamp(g.growth ?? 0, 0, 1), 0) / grown.length : 1
+      const height = treeHeight(level)
+      const roof = tall ? { from: -60, to: worldW + 60, y: Math.max(36, level.tree.y - height - 150) } : null
+      bigTree(ctx, theme, level.tree.x, level.tree.y + 12, height, 1 - ease(energy), roof)
+    }
     if (hutBox) {
       const lamp = enterAt === null ? 1 : clamp(1 - (state.time - enterAt - 1.3) / 0.5, 0, 1)
       hut(ctx, theme, hutBox.x, hutBox.base, HUT_BOX.w, HUT_BOX.h, (level.night ? clamp(night * 1.6 - 0.3, 0, 1) : 0.5) * lamp, doorAt, doorOpen)
     }
     if (level.tree && level.buds?.length) {
-      const grown = state.branches ?? []
-      const energy = grown.length ? grown.reduce((n, g) => n + clamp(g.growth ?? 0, 0, 1), 0) / grown.length : 1
-      bigTree(ctx, theme, level.tree.x, level.tree.y + 12, treeHeight(level), 1 - ease(energy))
       grown.forEach(g => {
         const source = (state.buds ?? []).find(item => item.id === g.id)
         if (!source) return
