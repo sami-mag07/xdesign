@@ -20,6 +20,11 @@ version only, upload just its folder; each one also works on its own at the serv
 
 Build one version by hand instead: `npm ci && npm run build`, then upload `dist/`.
 
+## Live
+
+https://malek1414.github.io/imaginate/ (QR: `docs/imaginate-qr.png`). Phones open the game straight
+away in landscape; iPads and laptops get the 3D room.
+
 ## What the build is made for
 
 - **Any folder**: paths are relative (`base: './'` in `vite.config.js`, `src/asset.js` for files
@@ -29,6 +34,11 @@ Build one version by hand instead: `npm ci && npm run build`, then upload `dist/
   devices get touch wording and the glass buttons on the TV picture (with a slide-to-steer walk
   pad); laptops keep the keyboard (arrows, Space, V paint, F power, R ramp pen, Enter, Escape) and
   can click the same buttons. `?app` forces the touch layout, `?classic` brings back the old start.
+- **Phones**: a phone (touch, short side under 600 px) skips the 3D room, which needs more graphics
+  memory than a phone browser gives, and plays the game full screen in landscape with the buttons
+  under the thumbs (`src/PhonePlay.jsx`). Portrait shows "turn your phone sideways". `?play` forces
+  this anywhere, `?room` forces the room. If the room fails to start, or still loads after 20 s,
+  the page offers the game without it.
 - **Installable**: `manifest.webmanifest` plus the Apple tags in `index.html`. On an iPad: Share,
   Add to Home Screen, and it opens full screen like an app.
 - **Caching**: built JS and CSS have content hashes in their names; cache them for a year. Keep the

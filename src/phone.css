@@ -1,0 +1,73 @@
+/* The phone version (PhonePlay.jsx): full screen, no scrolling or zooming, landscape. */
+html.is-phone,
+html.is-phone body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #0f0d18;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.phone {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 40%, #2a2340, #0f0d18 75%);
+}
+/* the area clear of the notch and the home bar, measured by PhonePlay */
+.phone-safe {
+  position: absolute;
+  top: max(6px, env(safe-area-inset-top));
+  bottom: max(6px, env(safe-area-inset-bottom));
+  left: max(6px, env(safe-area-inset-left));
+  right: max(6px, env(safe-area-inset-right));
+  pointer-events: none;
+}
+.phone-picture {
+  position: fixed;
+  overflow: hidden;
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px rgba(255, 248, 232, 0.08), 0 10px 40px rgba(0, 0, 0, 0.55);
+  background: #000;
+}
+.phone-page {
+  position: fixed;
+  z-index: 30;
+}
+.phone-turn {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  background: #0f0d18;
+  color: #fff4dc;
+  font: 600 17px/1.4 system-ui, sans-serif;
+}
+.phone-turn svg {
+  width: 72px;
+  height: 72px;
+  color: #f6b93b;
+  animation: phone-turn 2.4s ease-in-out infinite;
+}
+.phone-turn span {
+  opacity: 0.65;
+  font-weight: 500;
+  font-size: 14px;
+}
+@keyframes phone-turn {
+  0%, 30% { transform: rotate(0deg); }
+  60%, 100% { transform: rotate(-90deg); }
+}
+@media (orientation: portrait) {
+  .phone-turn {
+    display: flex;
+  }
+}
