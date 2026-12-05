@@ -853,7 +853,7 @@ function createScene(level) {
     const reach = figureReach(player.character)
     const squash = clamp(player.squash ?? 1, 0.5, 1.5)
     const aim = cursor ? Math.atan2(cursor.y - (feet - 15 * squash), cursor.x - (px + facing * reach)) - Math.PI / 2 : facing * -1.1
-    if (shown) figure(ctx, player.character ?? 'pawn', px, feet, squash, facing, state.time, player.mood ?? 'neutral', tilt, player.onGround && Math.abs(player.vx ?? 0) < 8)
+    if (shown) figure(ctx, player.character ?? 'pawn', px, feet, squash, facing, state.time, player.mood ?? 'neutral', tilt, player.onGround && Math.abs(player.vx ?? 0) < 8, player.vx ?? 0)
     if (shown && creative) drawBrush(ctx, px + facing * reach, feet - 15 * squash, 0.5, aim, paint, false, state.time, 36)
     if (!shown && entering && door && enterFrom) {
       const k = ease(clamp((state.time - enterAt) / 0.5, 0, 1))
@@ -994,7 +994,7 @@ function createScene(level) {
     ctx.translate(-camX, -camY)
     if (creative) {
       drawCreative(ctx, state, flowers, theme)
-      if (shown) figure(ctx, player.character ?? 'pawn', px, feet, squash, facing, state.time, player.mood ?? 'neutral', tilt, player.onGround && Math.abs(player.vx ?? 0) < 8)
+      if (shown) figure(ctx, player.character ?? 'pawn', px, feet, squash, facing, state.time, player.mood ?? 'neutral', tilt, player.onGround && Math.abs(player.vx ?? 0) < 8, player.vx ?? 0)
       if (shown) drawBrush(ctx, px + facing * reach, feet - 15 * squash, 0.5, aim, paint, false, state.time, 36)
     }
     for (const b of state.bodies ?? []) {

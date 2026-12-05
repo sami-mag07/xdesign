@@ -2,7 +2,9 @@ import { characters } from '../characters.js'
 import { PAL, mix, css, fill, face, box, pawn, faceMarks } from './kit.js'
 
 const HEIGHT = 46
-const MAX_WIDTH = 62
+const IMAGE_HEIGHT = 52
+const MAX_WIDTH = 70
+const DEFAULT_FACE = { x: 0.5, y: 0.4, size: 1 }
 const PLACEHOLDER_WIDTH = 34
 const QUIRKS = {
   lovabelle: { sway: 0.07, bob: 0.03, pace: 1.5, cheer: 7 },
@@ -31,7 +33,7 @@ function load(entry, types) {
 
 for (const c of characters) {
   if (!c.image) continue
-  const entry = { source: c.image, image: null, tone: hexTone(c.color, PAL.cream), face: c.face ?? { x: 0.5, y: 0.4, size: 1 }, quirk: QUIRKS[c.id] ?? CALM, id: c.id }
+  const entry = { source: c.image, image: null, tone: hexTone(c.color, PAL.cream), face: c.face === null ? null : c.face ?? DEFAULT_FACE, quirk: QUIRKS[c.id] ?? CALM, id: c.id }
   entries.set(c.id, entry)
   load(entry, ['svg', 'png'])
 }
@@ -174,10 +176,10 @@ export function figureReach(id) {
   const img = entry.image
   const ratio = img && img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : null
   if (!img) return (BODIES[entry.id]?.half ?? PLACEHOLDER_WIDTH / 2) - 2
-  return Math.min(MAX_WIDTH, HEIGHT * (ratio ?? 1)) / 2 - 2
+  return Math.min(MAX_WIDTH, IMAGE_HEIGHT * (ratio ?? 1)) / 2 - 2
 }
 
-export function figure(ctx, id, x, feet, squash, facing, time, mood = 'neutral', tilt = 0, still = true) {
+export function figure(ctx, id, x, feet, squash, facing, time, mood = 'neutral', tilt = 0, still = true, vx = 0) {
   const entry = entries.get(id) ?? entries.get(fallbackId())
   if (!entry) {
     pawn(ctx, x, feet, squash, facing, time, mood, id, tilt)
@@ -197,22 +199,35 @@ export function figure(ctx, id, x, feet, squash, facing, time, mood = 'neutral',
       spin = Math.sin(u * Math.PI * 2) * ((q.cheer * Math.PI) / 180)
     }
   }
-  const droop = mood === 'sad' ? 0.1 * facing : 0
-  const stretch = squash * bob
+  if (entry.facing !== undefined && entry.facing !== facing) entry.turned = time
+  entry.facing = facing
+  const since = entry.turned === undefined ? 9 : time - entry.turned
+  const swing = since < 0.7 ? -facing * 0.24 * Math.exp(-6 * since) * Math.cos(since * 17) : 0
+  const pace = Math.max(-1, Math.min(1, vx / 150))
+  const run = still ? 0 : pace * 0.1 + Math.abs(pace) * 0.05 * Math.sin(time * 20)
+  const droop = mood === 'sad' ? 0.11 * facing : 0
+  const slump = mood === 'sad' ? 0.94 : 1
+  const stretch = squash * bob * slump
   const img = entry.image
   const ratio = img && img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : null
-  const width = img ? Math.min(MAX_WIDTH, HEIGHT * (ratio ?? 1)) : PLACEHOLDER_WIDTH
-  const height = img && ratio && HEIGHT * ratio > MAX_WIDTH ? MAX_WIDTH / ratio : HEIGHT
+  const tall = img ? IMAGE_HEIGHT : HEIGHT
+  const width = img ? Math.min(MAX_WIDTH, tall * (ratio ?? 1)) : PLACEHOLDER_WIDTH
+  const height = img && ratio && tall * ratio > MAX_WIDTH ? MAX_WIDTH / ratio : tall
 
   ctx.save()
   ctx.translate(x, feet - hop)
-  ctx.rotate(tilt + sway + spin + droop + facing * 0.04 * (still ? 0 : 1))
+  ctx.rotate(tilt + sway + spin + droop + swing + run)
   ctx.scale(1 / stretch, stretch)
   if (img) ctx.drawImage(img, -width / 2, -height, width, height)
   else if (BODIES[entry.id]) BODIES[entry.id].draw(ctx, entry.tone)
   else placeholder(ctx, entry.tone)
-  const size = img ? 1.15 * (entry.face.size ?? 1) : 1.15
-  if (img || !BODIES[entry.id]) ctx.translate(-width / 2 + entry.face.x * width + facing * 1.2, -height + entry.face.y * height)
+  if (img && !entry.face) {
+    ctx.restore()
+    return
+  }
+  const spot = entry.face ?? DEFAULT_FACE
+  const size = img ? 1.15 * (spot.size ?? 1) : 1.15
+  if (img || !BODIES[entry.id]) ctx.translate(-width / 2 + spot.x * width + facing * 1.2, -height + spot.y * height)
   else ctx.translate(BODIES[entry.id].eyes[0] + facing * 1.6, BODIES[entry.id].eyes[1])
   ctx.scale(size, size)
   ctx.strokeStyle = css(PAL.ink)

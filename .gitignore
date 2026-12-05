@@ -7,3 +7,5 @@ dist/
 !.env.example
 __pycache__/
 .shots/
+public/characters/*
+!public/characters/.gitkeep
