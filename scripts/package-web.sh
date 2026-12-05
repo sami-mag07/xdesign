@@ -1,12 +1,12 @@
 #!/bin/zsh
 # Builds the hostable web app in two versions into web-release/ plus imaginate-web.zip.
-#   scripts/package-web.sh                 v2 = tag colour-energy-v1, v1 = branch web/v1
+#   scripts/package-web.sh                 v2 = tag colour-energy-v2, v1 = branch web/v1
 #   V2=<ref> V1=<ref> scripts/package-web.sh
 # Each version is built from its own git ref in a temporary worktree, so the working tree is left
 # alone. Upload the contents of web-release/ to any static web server (see docs/HOSTING.md).
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-V2=${V2:-colour-energy-v1}
+V2=${V2:-colour-energy-v2}
 V1=${V1:-web/v1}
 OUT="$ROOT/web-release"
 TMP=$(mktemp -d)

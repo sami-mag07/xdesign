@@ -10,7 +10,7 @@ mouse), iPads and phones (touch). Nothing runs on the server.
 ```
 web-release/
   index.html     a small page to pick a version
-  v2/            the newest version (tag colour-energy-v1): colour is energy, best moments and outro
+  v2/            the newest version (tag colour-energy-v2): colour is energy, best moments and outro
   v1/            the version before it (tag ramp-pen-v1 + these hosting fixes, branch web/v1)
 imaginate-web.zip
 ```
