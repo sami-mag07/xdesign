@@ -62,12 +62,25 @@ export const TUNING = {
   giftStrokeLength: 300,
   flowerPoints: 400,
   flowerPointStep: 2,
-  craneArrive: 0.5,
-  craneLower: 0.35,
-  craneJerk: 0.15,
-  craneSwing: 1.9,
-  craneWidth: 96,
-  craneHeight: 128,
+  craneBuild: 1.4,
+  craneLower: 0.8,
+  craneCarry: 3,
+  craneReturn: 0.6,
+  craneSway: 0.12,
+  craneArc: 70,
+  craneWidth: 120,
+  craneHeight: 200,
+  plankRestOffset: 120,
+  cloudStrokeLength: 160,
+  cloudMinWidth: 64,
+  cloudMaxWidth: 128,
+  cloudHeight: 24,
+  cloudMax: 3,
+  budSize: 32,
+  branchHeight: 16,
+  branchGrow: 0.8,
+  owlStrokes: 3,
+  owlStrokeMin: 20,
   throwTime: 0.7,
   throwArc: 90,
   throwGap: 0.3,
@@ -121,8 +134,8 @@ export function strokeLength(strokes) {
   return total
 }
 
-export function stagedRecognizer() {
-  return 'crane'
+export function stagedRecognizer(strokes, want = 'crane') {
+  return want
 }
 
 const PALETTE = ['#e4572e', '#f2c14e', '#4f9d69', '#3d7ea6', '#a05cc5']
@@ -136,6 +149,10 @@ const HINTS = {
   aside: 'PUT IT OUT OF THE WAY',
   crane: 'DRAW A CRANE IN THE BOX',
   gift: 'DRAW A GIFT FOR THE OWL',
+  cloud: 'DRAW A CLOUD TO STAND ON',
+  thing: (kind) => `DRAW A ${kind.toUpperCase()} IN THE BOX`,
+  bud: 'PAINT THE BUD TO WAKE A BRANCH',
+  owl: 'PAINT THE OWL',
   back: 'V = BACK',
   width: 44,
 }
@@ -199,6 +216,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       movable: b.movable ?? false,
       held: false,
       angle: 0,
+      background: false,
       ghost: false,
       flight: null,
       returns: b.returns ?? false,
@@ -211,7 +229,9 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   const waiting = everyBody.filter((b) => thrownIds.has(b.id))
   const bodies = everyBody.filter((b) => !thrownIds.has(b.id))
 
-  const flowers = (level.flowers ?? []).map((f, i) => ({ id: f.id ?? `flower${i}`, x: f.x, y: f.y, w: T.flowerSize, h: T.flowerSize, painted: false, progress: 0, strokes: [] }))
+  const flowers = (level.flowers ?? []).map((f, i) => ({ id: f.id ?? `flower${i}`, x: f.x, y: f.y, w: T.flowerSize, h: T.flowerSize, painted: false, progress: 0, strokes: [], kind: 'flower' }))
+  const buds = (level.buds ?? []).map((b, i) => ({ id: b.id ?? `bud${i}`, x: b.x, y: b.y, w: T.budSize, h: T.budSize, painted: false, progress: 0, strokes: [], kind: 'bud' }))
+  const branches = (level.buds ?? []).map((b, i) => ({ id: b.id ?? `bud${i}`, x: b.branch.x, y: b.branch.y, w: b.branch.w, h: b.branch.h ?? T.branchHeight, growth: 0, growing: false }))
   const bucketBox = {
     x: level.bucket?.x ?? 0,
     y: level.bucket?.y ?? 0,
@@ -220,6 +240,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   }
 
   const owl = { x: 0, y: 0, w: T.owlWidth, h: T.owlHeight, visible: false, mood: 'smug', vacuum: false }
+  const owlPaint = { id: 'owl', kind: 'owl', x: 0, y: 0, w: T.owlWidth, h: T.owlHeight, painted: false, progress: 0, strokes: [], active: false }
   const camera = { x: 0, y: 0, zoom: 1, shake: 0 }
   const cursor = { x: 0, y: 0, visible: false, holding: null, blocked: false }
   const strokes = []
@@ -235,6 +256,8 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     owl: { ...owl },
     bodies: [],
     flowers,
+    buds,
+    branches,
     bucket: { x: bucketBox.x, y: bucketBox.y, w: bucketBox.w, h: bucketBox.h, visible: false },
     cursor: { ...cursor },
     energy: flowers.length ? 0 : 1,
@@ -244,7 +267,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     night: 0,
     next: false,
     hint: null,
-    drawing: { active: false, x: 0, y: 0, w: 0, h: 0, strokes },
+    drawing: { active: false, x: 0, y: 0, w: 0, h: 0, becomes: null, strokes },
     camera: { ...camera },
     color: level.color ?? 1,
     dark: 0,
@@ -323,7 +346,10 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   let stroke = null
   let judging = false
   let judgedLength = 0
-  let answer
+  const answers = []
+  const drawn = []
+  let drawnCount = 0
+  let drawingMax = T.cloudMax
   let crane = null
   let fresh = true
   let gifted = false
@@ -792,7 +818,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
 
   function frameCreative() {
     const me = { x: player.x, y: player.y, w: player.w, h: player.h }
-    const things = [...flowers.filter((f) => !f.painted), ...bodies.filter((b) => b.movable && !b.ghost)]
+    const things = [...paintTargets().filter((f) => !f.painted), ...bodies.filter((b) => b.movable && !b.ghost)]
     if (state.drawing.active) things.push(state.drawing)
     let best = null
     let bestDistance = T.creativeFrameReach
@@ -845,7 +871,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   }
 
   function startCrane() {
-    const planks = bodies.filter((b) => b.kind === 'plank' && !b.flight)
+    const planks = bodies.filter((b) => b.kind === 'plank' && !b.flight && !b.background)
     if (planks.length === 0) return
     if (carried && carried.kind === 'plank') {
       carried.held = false
@@ -856,88 +882,143 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     const left = Math.min(...planks.map((b) => b.x))
     const right = Math.max(...planks.map((b) => b.x + b.w))
     const top = Math.min(...planks.map((b) => b.y))
+    const ground = Math.max(...planks.map((b) => b.y + b.h))
     const middle = (left + right) / 2
-    const restY = top - T.craneHeight - 40
-    const body = makeBody({ id: 'crane', kind: 'crane', x: middle - T.craneWidth / 2, y: Math.min(camera.y, restY) - T.craneHeight - 20, w: T.craneWidth, h: T.craneHeight }, 0)
+    const side = middle >= centerX(player) ? 1 : -1
+    const old = bodies.find((b) => b.kind === 'crane')
+    if (old) removeBody(old)
+    const body = makeBody({ id: 'crane', kind: 'crane', x: middle - T.craneWidth / 2, y: ground - T.craneHeight, w: T.craneWidth, h: T.craneHeight }, 0)
     body.ghost = true
     body.px = body.x
     body.py = body.y
     const lengths = new Map()
     for (const line of strokes) lengths.set(line.color, (lengths.get(line.color) ?? 0) + strokeLength([line]))
     body.color = [...lengths.entries()].sort((p, q) => q[1] - p[1])[0]?.[0] ?? state.palette.colors[state.palette.index]
+    body.build = 0
+    body.done = false
+    body.jibX = middle
+    body.jibY = body.y + 20
     body.hookX = middle
-    body.hookY = body.y + 34
+    body.hookY = body.jibY + 14
     bodies.push(body)
     for (const plank of planks) {
       plank.ghost = true
       plank.vx = 0
       plank.vy = 0
     }
+    const thick = Math.min(...planks.map((b) => Math.min(b.w, b.h)))
+    const long = Math.max(...planks.map((b) => Math.max(b.w, b.h)))
+    const rest = level.plankRest ?? { x: middle + side * T.plankRestOffset - long / 2, y: ground }
     crane = {
       body,
       planks,
       time: 0,
-      fromY: body.y,
-      restY,
       top,
       middle,
-      side: middle >= centerX(player) ? 1 : -1,
+      side,
+      drop: { x: rest.x + long / 2, y: rest.y - planks.length * thick },
+      thick,
       offsets: planks.map((b) => ({ x: b.x + b.w / 2 - middle, y: b.y + b.h / 2 - top })),
+      turn: planks.map((b) => (b.h > b.w ? side * (Math.PI / 2) : 0)),
     }
     state.drawing.active = false
     endStroke()
-    emit('crane', centerX(body), restY + T.craneHeight, { id: body.id })
+    emit('crane', centerX(body), body.y + body.h, { id: body.id })
   }
 
   function stepCrane() {
     if (!crane) return
     crane.time += STEP
-    const { body, planks, top, middle, side } = crane
+    const { body, planks, top, middle } = crane
     const t = crane.time
-    const grabAt = T.craneArrive + T.craneLower
-    if (t <= T.craneArrive) {
-      body.y = mix(crane.fromY, crane.restY, ease(t / T.craneArrive))
-      body.hookX = middle
-      body.hookY = body.y + 34
-      return
-    }
+    const lowerAt = T.craneBuild
+    const grabAt = lowerAt + T.craneLower
+    const dropAt = grabAt + T.craneCarry
+    const rest = body.jibY + 14
+    body.build = clamp(t / T.craneBuild, 0, 1)
+    if (t <= lowerAt) return
+    if (strokes.length > 0) strokes.length = 0
     if (t <= grabAt) {
-      body.y = crane.restY
       body.hookX = middle
-      body.hookY = mix(crane.restY + 34, top, ease((t - T.craneArrive) / T.craneLower))
+      body.hookY = mix(rest, top, ease((t - lowerAt) / T.craneLower))
       return
     }
-    const since = t - grabAt
-    const jerk = Math.min(1, since / T.craneJerk)
-    const lift = 10 * (1 - (1 - jerk) * (1 - jerk))
-    const u = clamp((since - T.craneJerk) / T.craneSwing, 0, 1)
-    const e = ease(u)
-    const leave = ease(clamp((u - 0.45) / 0.55, 0, 1))
-    body.y = crane.restY - leave * (crane.restY + 20 - (camera.y - 300))
-    const pivotY = body.y + 20
-    const rope = mix(top - lift - (crane.restY + 20), 60, e)
-    const swing = side * 1.25 * e
-    const drift = side * 140 * leave
-    body.x = middle - T.craneWidth / 2 + drift
-    body.hookX = middle + drift + rope * Math.sin(swing)
-    body.hookY = pivotY + rope * Math.cos(swing)
-    const angle = swing * 0.5 + side * 0.4 * Math.exp(-2.4 * since) * Math.sin(10 * since)
-    const cos = Math.cos(angle)
-    const sin = Math.sin(angle)
-    planks.forEach((plank, i) => {
-      const o = crane.offsets[i]
-      plank.x = body.hookX + o.x * cos - o.y * sin - plank.w / 2
-      plank.y = body.hookY + o.x * sin + o.y * cos - plank.h / 2
-      plank.angle = angle
-    })
-    if (u < 1) return
-    for (const plank of planks) removeBody(plank)
-    removeBody(body)
-    strokes.length = 0
+    if (t <= dropAt) {
+      const since = t - grabAt
+      const e = ease(since / T.craneCarry)
+      body.hookX = mix(middle, crane.drop.x, e)
+      body.hookY = mix(top, crane.drop.y, e) - Math.sin(Math.PI * e) * T.craneArc
+      const sway = T.craneSway * Math.exp(-1.1 * since) * Math.sin(4.5 * since)
+      const n = planks.length
+      planks.forEach((plank, i) => {
+        const o = crane.offsets[i]
+        const angle = crane.turn[i] * e + sway
+        const cos = Math.cos(sway)
+        const sin = Math.sin(sway)
+        const hangX = o.x * cos - o.y * sin
+        const hangY = o.x * sin + o.y * cos
+        const pileY = crane.thick / 2 + (n - 1 - i) * crane.thick
+        plank.x = body.hookX + mix(hangX, 0, e) - plank.w / 2
+        plank.y = body.hookY + mix(hangY, pileY, e) - plank.h / 2
+        plank.angle = angle
+        if (e > 0.5) plank.background = true
+      })
+      return
+    }
+    const back = clamp((t - dropAt) / T.craneReturn, 0, 1)
+    body.hookX = mix(crane.drop.x, middle, ease(back))
+    body.hookY = mix(crane.drop.y, rest, ease(back))
+    if (back < 1) return
+    body.done = true
     crane = null
   }
 
-  function judge() {
+  function ask(lines, want, onYes) {
+    const result = recognize(lines.map((line) => line.map((p) => ({ x: p.x, y: p.y }))), want)
+    if (result && typeof result.then === 'function') {
+      judging = true
+      result.then(
+        (label) => answers.push({ label: label ?? null, want, onYes }),
+        () => answers.push({ label: null, want, onYes }),
+      )
+    } else {
+      answers.push({ label: result ?? null, want, onYes })
+    }
+  }
+
+  function makeDrawn(line, kind) {
+    const xs = line.map((p) => p.x)
+    const ys = line.map((p) => p.y)
+    const left = Math.min(...xs)
+    const right = Math.max(...xs)
+    const top = Math.min(...ys)
+    const bottom = Math.max(...ys)
+    const w = clamp(right - left, T.cloudMinWidth, T.cloudMaxWidth)
+    const h = kind === 'cloud' ? T.cloudHeight : clamp(bottom - top, GRID / 2, T.cloudMaxWidth)
+    const body = makeBody({ id: `drawn${++drawnCount}`, kind, x: clamp((left + right) / 2 - w / 2, 0, level.width - w), y: (top + bottom) / 2 - h / 2, w, h, movable: true }, 0)
+    const spot = findFree(body)
+    if (!spot) return
+    body.x = spot.x
+    body.y = spot.y
+    body.px = body.x
+    body.py = body.y
+    body.color = line.color
+    body.strokes = [{ color: line.color, points: line.map((p) => ({ x: p.x - body.x, y: p.y - body.y })) }]
+    bodies.push(body)
+    drawn.push(body)
+    while (drawn.length > drawingMax) {
+      const oldest = drawn.shift()
+      if (carried === oldest) {
+        carried = null
+        cursor.holding = null
+        cursor.blocked = false
+      }
+      removeBody(oldest)
+    }
+    emit(kind === 'cloud' ? 'cloud' : 'drawn', centerX(body), body.y + body.h / 2, { id: body.id })
+  }
+
+  function judge(line) {
     const total = strokeLength(strokes)
     if (entries[entryIndex]?.done?.gift) {
       if (gifted || !state.drawing.active || total < T.giftStrokeLength) return
@@ -946,28 +1027,23 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       emit('gift', state.drawing.x + state.drawing.w / 2, state.drawing.y + state.drawing.h / 2)
       return
     }
+    const kind = state.drawing.becomes
+    if (kind) {
+      const i = strokes.indexOf(line)
+      if (i >= 0) strokes.splice(i, 1)
+      if (state.drawing.active && strokeLength([line]) >= T.cloudStrokeLength) ask([line], kind, () => makeDrawn(line, kind))
+      return
+    }
     if (judging || crane || !state.drawing.active || total < judgedLength + T.craneStrokeLength) return
     judgedLength = total
-    const result = recognize(strokes.map((s) => s.map((p) => ({ x: p.x, y: p.y }))))
-    if (result && typeof result.then === 'function') {
-      judging = true
-      result.then(
-        (label) => {
-          answer = label ?? null
-        },
-        () => {
-          answer = null
-        },
-      )
-    } else {
-      answer = result ?? null
-    }
+    ask(strokes, 'crane', startCrane)
   }
 
   function endStroke() {
     if (!stroke) return
+    const line = stroke
     stroke = null
-    judge()
+    judge(line)
   }
 
   function pressAction() {
@@ -990,7 +1066,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       emit('grab', centerX(body), body.y + body.h / 2, { id: body.id })
       return
     }
-    if (flowerAt(cursor.x, cursor.y)) return
+    if (targetAt(cursor.x, cursor.y)) return
     if (state.drawing.active && inside(cursor.x, cursor.y, state.drawing) && strokes.reduce((n, s) => n + s.length, 0) < T.strokePoints) {
       stroke = [{ x: cursor.x, y: cursor.y }]
       stroke.color = state.palette.colors[state.palette.index]
@@ -998,8 +1074,47 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     }
   }
 
-  function flowerAt(x, y) {
-    return flowers.find((f) => inside(x, y, f, T.flowerMargin))
+  function paintTargets() {
+    const list = buds.length ? [...flowers, ...buds] : flowers
+    return owlPaint.active ? [...list, owlPaint] : list
+  }
+
+  function targetAt(x, y) {
+    return paintTargets().find((f) => inside(x, y, f, T.flowerMargin))
+  }
+
+  function lineLength(points) {
+    let total = 0
+    for (let i = 1; i < points.length; i++) total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
+    return total
+  }
+
+  function finish(target) {
+    target.painted = true
+    target.progress = 1
+    const x = target.x + target.w / 2
+    const y = target.y + target.h / 2
+    if (target.kind === 'flower') {
+      state.energy = flowers.filter((f) => f.painted).length / flowers.length
+      emit('paint', x, y, { id: target.id })
+    } else if (target.kind === 'bud') {
+      emit('paint', x, y, { id: target.id })
+      const branch = branches.find((b) => b.id === target.id)
+      branch.growing = true
+      emit('grow', branch.x + branch.w / 2, branch.y, { id: target.id })
+    } else {
+      emit('owlPainted', x, y, { id: target.id })
+    }
+  }
+
+  function stepBranches() {
+    for (const branch of branches) {
+      if (!branch.growing) continue
+      branch.growth = Math.min(1, branch.growth + STEP / T.branchGrow)
+      if (branch.growth < 1) continue
+      branch.growing = false
+      ledges.push({ x: branch.x, y: branch.y, w: branch.w, h: branch.h })
+    }
   }
 
   function dab(flower, x, y) {
@@ -1026,16 +1141,18 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     const span = Math.hypot(to.x - from.x, to.y - from.y)
     const steps = Math.max(1, Math.ceil(span / 3))
     for (let i = 0; i <= steps; i++) dab(flower, mix(from.x, to.x, i / steps), mix(from.y, to.y, i / steps))
-    if (flower.painted || flower.progress < 1) return
-    flower.painted = true
-    state.energy = flowers.filter((f) => f.painted).length / flowers.length
-    emit('paint', flower.x + flower.w / 2, flower.y + flower.h / 2, { id: flower.id })
+    if (flower.painted) return
+    if (flower.kind === 'owl') {
+      const lines = flower.strokes.filter((line) => lineLength(line.points) >= T.owlStrokeMin).length
+      flower.progress = Math.min(flower.progress, lines / T.owlStrokes)
+    }
+    if (flower.progress >= 1) finish(flower)
   }
 
   function brush() {
     strokeClock = Math.max(0, strokeClock - STEP)
     const painting = actionDown && !carried && !stroke
-    const flower = painting ? flowers.find((f) => inside(cursor.x, cursor.y, f, T.flowerMargin)) : null
+    const flower = painting ? targetAt(cursor.x, cursor.y) : null
     const dragged = painting && brushHeld
     brushHeld = painting
     if (!flower) {
@@ -1124,11 +1241,11 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   }
 
   function applyAnswer() {
-    if (answer === undefined) return
-    const label = answer
-    answer = undefined
-    judging = false
-    if (label === 'crane') startCrane()
+    while (answers.length > 0) {
+      const { label, want, onYes } = answers.shift()
+      judging = false
+      if (label === want) onYes()
+    }
   }
 
   function showBubble(bubble) {
@@ -1171,6 +1288,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     }
     if ('visible' in step) player.visible = Boolean(step.visible)
     if (step.next && hasNext) state.next = true
+    if (step.emit) emit(step.emit.type, step.emit.x ?? centerX(player), step.emit.y ?? player.y, { id: step.emit.id, r: step.emit.r })
     if (step.rise) emit('rise', bucketBox.x + bucketBox.w / 2, bucketBox.y, { r: step.rise.for ?? 1.5 })
     if (step.burst) {
       const at = step.burst === true ? {} : step.burst
@@ -1238,8 +1356,13 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       strokes.length = 0
       stroke = null
       judgedLength = 0
-      if (step.drawing) Object.assign(state.drawing, { active: true, x: step.drawing.x, y: step.drawing.y, w: step.drawing.w, h: step.drawing.h })
-      else state.drawing.active = false
+      if (step.drawing) {
+        Object.assign(state.drawing, { active: true, x: step.drawing.x, y: step.drawing.y, w: step.drawing.w, h: step.drawing.h, becomes: step.drawing.becomes ?? null })
+        drawingMax = step.drawing.max ?? T.cloudMax
+      } else {
+        state.drawing.active = false
+        state.drawing.becomes = null
+      }
     }
   }
 
@@ -1247,7 +1370,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     if ('energy' in done) return state.energy >= done.energy
     if (done.clear) {
       if (waiting.length > 0 && director.throws.length > 0) return false
-      return !bodies.some((b) => b.kind === 'plank' && overlap(b, done.clear))
+      return !bodies.some((b) => b.kind === 'plank' && !b.background && overlap(b, done.clear))
     }
     if ('reach' in done) {
       if (typeof done.reach === 'number') return player.x + player.w >= done.reach
@@ -1255,6 +1378,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     }
     if (done.bucket) return state.bucket.visible && overlap(player, bucketBox)
     if (done.gift) return gifted
+    if (done.paintOwl) return owlPaint.painted
     if (done.enter) return entered
     return false
   }
@@ -1267,7 +1391,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     doneAt = null
     state.bubble = null
     director.bubbleUntil = Infinity
-    director.hint = null
+    if (director.hintUntil !== 'forever') director.hint = null
     if (index >= entries.length) {
       if (hasNext) {
         state.next = true
@@ -1310,6 +1434,9 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       owl.y = at.y
     }
     owl.vacuum = owl.visible && (director.owlVacuum || now < director.drainUntil)
+    owlPaint.x = owl.x
+    owlPaint.y = owl.y
+    owlPaint.active = owl.visible && !owlPaint.painted && !state.finished && Boolean(entries[entryIndex]?.done?.paintOwl)
     if (director.color) {
       const k = progress(now, director.color.start, director.color.seconds)
       state.color = mix(director.color.from, director.color.to, k)
@@ -1352,7 +1479,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
 
   function autoHint() {
     const movable = bodies.filter((b) => b.movable && !b.ghost)
-    const grey = flowers.filter((f) => !f.painted)
+    const grey = paintTargets().filter((f) => !f.painted)
     if (state.mode !== 'creative') {
       if (!state.palette.visible || !director.creative || !player.visible) return null
       const body = nearest(player, movable)
@@ -1366,12 +1493,16 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     const point = { x: cursor.x, y: cursor.y, w: 0, h: 0 }
     const body = nearest(point, movable)
     const flower = nearest(point, grey)
+    const paintHint = () => (flower.thing.kind === 'bud' ? HINTS.bud : flower.thing.kind === 'owl' ? HINTS.owl : HINTS.paint)
     if (state.drawing.active) {
       if (body.distance <= T.hintReach) return withBack(HINTS.grab(body.thing.kind))
+      if (flower.distance <= T.hintReach) return withBack(paintHint())
+      const kind = state.drawing.becomes
+      if (kind) return withBack(kind === 'cloud' ? HINTS.cloud : HINTS.thing(kind))
       return withBack(entries[entryIndex]?.done?.gift ? HINTS.gift : HINTS.crane)
     }
     if (!body.thing && !flower.thing) return HINTS.back
-    return withBack(body.distance < flower.distance ? HINTS.grab(body.thing.kind) : HINTS.paint)
+    return withBack(body.distance < flower.distance ? HINTS.grab(body.thing.kind) : paintHint())
   }
 
   function cameraCenter() {
@@ -1456,6 +1587,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     stepPlayer(free ? input : idle, free && edges.jump)
     stepThrows()
     stepCrane()
+    stepBranches()
     stepBodies()
     stepReturns()
     stepStory()
@@ -1484,8 +1616,14 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       place(b.view, b)
       b.view.held = b.held
       b.view.angle = b.angle
+      b.view.background = b.background
+      if (b.color) b.view.color = b.color
+      if (b.strokes) b.view.strokes = b.strokes
       if (b.kind === 'crane') {
-        b.view.color = b.color
+        b.view.build = b.build
+        b.view.done = b.done
+        b.view.jibX = b.jibX
+        b.view.jibY = b.jibY
         b.view.hookX = b.hookX
         b.view.hookY = b.hookY
       }
@@ -1495,6 +1633,9 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     state.owl.visible = owl.visible
     state.owl.mood = owl.mood
     state.owl.vacuum = owl.vacuum
+    state.owl.progress = owlPaint.progress
+    state.owl.strokes = owlPaint.strokes
+    state.owl.painted = owlPaint.painted
     place(state.cursor, cursor)
     state.cursor.visible = cursor.visible
     state.cursor.holding = cursor.holding

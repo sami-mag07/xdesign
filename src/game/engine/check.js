@@ -13,7 +13,7 @@ const metric = (name, value, unit = '') => metrics.push({ name, value, unit })
 const check = (name, ok, detail = '') => results.push({ name, ok: Boolean(ok), detail })
 const fmt = (v, digits = 1) => (typeof v === 'number' ? v.toFixed(digits) : String(v))
 
-function makeLevel({ solids = [], bodies = [], flowers = [], lost = [], beats, spawnX = 300, spawnY = FLOOR - PLAYER_H, floor = true, height = 486 }) {
+function makeLevel({ solids = [], bodies = [], flowers = [], buds = [], lost = [], beats, spawnX = 300, spawnY = FLOOR - PLAYER_H, floor = true, height = 486 }) {
   return {
     width: WIDTH,
     height,
@@ -21,6 +21,7 @@ function makeLevel({ solids = [], bodies = [], flowers = [], lost = [], beats, s
     solids: [...(floor ? [{ x: 0, y: FLOOR, w: WIDTH, h: 96 }] : []), ...solids],
     bodies,
     flowers,
+    buds,
     lost,
     beats,
   }
@@ -984,29 +985,36 @@ function craneChecks() {
     const startX = d.body('p1').x
     const craneBody = d.body('crane')
     const coloured = craneBody.color === d.state.palette.colors[3]
-    const angles = []
-    let hookLowest = -Infinity
-    let sideways = 0
+    const track = []
     let frames = 0
-    while (d.body('p1') && frames < 400) {
+    while (!d.body('crane').done && frames < 600) {
       d.tick()
       frames++
       const plank = d.body('p1')
       const c = d.body('crane')
-      if (!plank || !c) break
-      angles.push(plank.angle)
-      hookLowest = Math.max(hookLowest, c.hookY)
-      sideways = Math.max(sideways, Math.abs(plank.x - startX))
+      track.push({ t: frames / 60, build: c.build, hookY: c.hookY, hookX: c.hookX, angle: plank.angle, x: plank.x, y: plank.y, background: plank.background, strokes: d.state.drawing.strokes.length })
     }
-    const turns = angles.slice(2).filter((a, i) => (a - angles[i + 1]) * (angles[i + 1] - angles[i]) < 0).length
-    const rising = sideways > 30 && near(hookLowest, startY, 1)
-    d.tick('', null, 20)
-    const gone = !d.body('p1') && !d.body('p2') && !d.state.bodies.some((b) => b.kind === 'crane')
-    metric('crane: time from call to planks gone', frames / 60, 's')
-    check('crane: it takes the colour most of the drawing was made in', coloured, `${craneBody.color}`)
-    check('crane: the hook comes down to the planks, they swing on the rope and settle', Math.max(...angles.map(Math.abs)) > 0.2 && turns >= 2 && angles[0] === 0, `largest angle ${fmt(Math.max(...angles.map(Math.abs)), 2)} rad, ${turns} turns`)
+    const at = (t) => track[Math.min(track.length - 1, Math.round(t * 60) - 1)]
+    const built = at(0.7).build > 0.45 && at(0.7).build < 0.55 && at(1.4).build > 0.99 && at(1.3).hookY === track[0].hookY && at(1.0).strokes > 0 && at(1.6).strokes === 0
+    const lowered = near(at(TUNING.craneBuild + TUNING.craneLower).hookY, startY, 1) && at(1.6).x === startX
+    const carry = track.filter((p) => p.t > 2.25 && p.t < 5.15)
+    const biggestStep = Math.max(...carry.slice(1).map((p, i) => Math.hypot(p.x - carry[i].x, p.y - carry[i].y)))
+    const swayEarly = Math.max(...track.filter((p) => p.t > 2.25 && p.t < 2.9).map((p) => Math.abs(p.angle)))
+    const p1 = d.body('p1')
+    const p2 = d.body('p2')
+    const lying = near(Math.abs(p1.angle), Math.PI / 2, 0.01) && near(Math.abs(p2.angle), Math.PI / 2, 0.01)
+    const restX = 672 + TUNING.plankRestOffset
+    const piled = near(p1.x + p1.w / 2, restX, 1) && near(p2.x + p2.w / 2, restX, 1) && near(Math.max(p1.y + p1.h / 2, p2.y + p2.h / 2), FLOOR - 16, 1) && near(Math.abs(p1.y - p2.y), 32, 1)
+    d.tick('', null, 120)
+    const stays = d.body('p1') && d.body('p2') && d.body('crane')?.done && d.body('p1').background && d.body('p1').x === p1.x
+    metric('crane: time from call to planks at rest', TUNING.craneBuild + TUNING.craneLower + TUNING.craneCarry, 's')
     check('crane: enough strokes in the drawing area call the crane', called, `${d.count('crane')} crane events`)
-    check('crane: it swings the planks out in an arc within about 3 s and leaves', rising && gone && frames / 60 < 3.3, `${fmt(frames / 60, 2)} s, ${fmt(sideways)} px sideways`)
+    check('crane: it takes the colour most of the drawing was made in', coloured, `${craneBody.color}`)
+    check('crane: it builds up over 1.4 s before the hook moves, the drawing stays until then', built, `build at 0.7 s ${fmt(at(0.7).build, 2)}`)
+    check('crane: the hook comes down calmly to the planks in 0.8 s', lowered)
+    check('crane: the planks are carried over about 3 s with a gentle sway and no jerk', biggestStep < 3 && swayEarly > 0.02 && swayEarly < 0.3, `largest step ${fmt(biggestStep, 2)} px a frame, sway ${fmt(swayEarly, 2)} rad`)
+    check('crane: the planks end as a flat pile behind the path, in the background', lying && piled && p1.background && p2.background, `p1 ${fmt(p1.x)},${fmt(p1.y)} p2 ${fmt(p2.x)},${fmt(p2.y)}`)
+    check('crane: nothing is removed, crane and pile stay, the crane reports done', stays && frames / 60 < 6.2, `${fmt(frames / 60, 2)} s until done`)
     check('crane: the beat goes on once the way is clear', d.state.beat === 'clouds')
     d.tap('V')
     d.tick('R', null, 240)
@@ -1696,6 +1704,202 @@ function idleChecks() {
   check('idle: idle null switches it off', times().length === atEnd)
 }
 
+function drawnCloudChecks() {
+  const build = (extra = {}) =>
+    makeLevel({
+      floor: false,
+      spawnX: 500,
+      solids: [{ x: 0, y: FLOOR, w: 600, h: 96 }, { x: 900, y: FLOOR, w: WIDTH - 900, h: 96 }],
+      beats: [{ id: 'run', at: 0, until: Infinity, script: [{ t: 0, creative: true, palette: true, drawing: { x: 380, y: FLOOR - 220, w: 560, h: 320, becomes: 'cloud', max: 3, ...extra } }] }],
+    })
+  const line = (d, x, y, length, steps = 12) => {
+    d.at(x, y, false, 20)
+    for (let i = 0; i <= steps; i++) d.at(x + (length * i) / steps, y + Math.sin(i) * 4, true, 1)
+    d.at(x + length, y - 60, false, 3)
+  }
+  const d = driver(build())
+  d.tick('', null, 20)
+  const offer = d.state.hint
+  d.tap('V')
+  d.at(700, FLOOR - 100, false, 20)
+  const hint = d.state.hint
+  d.tap('2')
+  line(d, 600, FLOOR + 8, 170)
+  const first = d.state.bodies.find((b) => b.kind === 'cloud')
+  const firstOk = first && first.movable && near(first.x + first.w / 2, 685, 4) && first.w >= 64 && first.w <= 128 && first.h === 24 && first.color === d.state.palette.colors[1] && first.strokes?.length === 1 && first.strokes[0].points.length > 5 && d.state.drawing.strokes.length === 0 && d.state.drawing.active
+  const relative = first && first.strokes[0].points.every((p) => p.x > -40 && p.x < first.w + 40 && p.y > -40 && p.y < 64)
+  check('drawn cloud: the offer and the hint name it', offer === 'PRESS V TO CHANGE THE WORLD' && hint === 'DRAW A CLOUD TO STAND ON   V = BACK', `${offer} | ${hint}`)
+  check('drawn cloud: one long enough stroke becomes a movable cloud where it was drawn, in the paint colour, with its strokes', Boolean(firstOk && relative && d.count('cloud') === 1), first ? `cloud ${fmt(first.x)},${fmt(first.y)} ${first.w}x${first.h}` : 'no cloud')
+  line(d, 720, FLOOR - 120, 60, 6)
+  check('drawn cloud: a short stroke becomes nothing and is wiped', d.count('cloud') === 1 && d.state.drawing.strokes.length === 0)
+  d.at(765, FLOOR + 8, false, 20)
+  for (let i = 0; i <= 12; i++) d.at(765 + i * 10, FLOOR + 8, true, 1)
+  for (let i = 0; i <= 6; i++) d.at(885 - i * 10, FLOOR + 10, true, 1)
+  d.at(825, FLOOR - 60, false, 3)
+  const second = d.state.bodies.filter((b) => b.kind === 'cloud')[1]
+  check('drawn cloud: the size follows the drawing, a stroke that doubles back gives a 120 wide cloud', Boolean(second) && near(second.w, 120, 2) && near(second.x, 765, 2), second ? `width ${fmt(second.w)} at ${fmt(second.x)}` : 'no cloud')
+  d.tap('V')
+  const crossed = d.until((s) => s.player.x > 960 && s.player.onGround, pulse('R', 'RJ'), 12)
+  check('drawn cloud: the figure crosses the gap on drawn clouds', crossed && d.count('respawn') === 0, `figure at ${fmt(d.state.player.x)}, ${d.count('respawn')} falls`)
+  d.tap('V')
+  const ids = () => d.state.bodies.filter((b) => b.kind === 'cloud').map((b) => b.id).join()
+  line(d, 500, FLOOR - 150, 170)
+  const three = ids()
+  line(d, 500, FLOOR - 200, 170)
+  check('drawn cloud: at most three, a fourth removes the oldest, width is clamped to 128', three === 'drawn1,drawn2,drawn3' && ids() === 'drawn2,drawn3,drawn4' && d.body('drawn4').w === 128, `${three} then ${ids()}`)
+  const last = d.state.bodies.filter((b) => b.kind === 'cloud').pop()
+  if (last) d.click(last.x + 20, last.y + 12)
+  const grabbed = last && d.state.cursor.holding === last.id
+  d.click(700, FLOOR - 60)
+  check('drawn cloud: it can be grabbed and moved afterwards', Boolean(grabbed) && near(d.body(last.id).x, 680, 12))
+
+  const inFigure = driver(build())
+  inFigure.tick('', null, 20)
+  inFigure.tap('V')
+  line(inFigure, 430, FLOOR - 16, 170)
+  const made = inFigure.state.bodies.find((b) => b.kind === 'cloud')
+  check('drawn cloud: drawn across the figure it lands next to it, not inside', Boolean(made) && overlapDepth(made, inFigure.state.player) <= 0.01 && penetration(inFigure.state, build()) < 0.6, made ? `cloud ${fmt(made.x)},${fmt(made.y)}` : 'no cloud')
+
+  let asked = []
+  const model = driver(build(), { recognize: (strokes, want) => (asked.push(want), Promise.resolve(want === 'cloud' ? 'rock' : want)) })
+  model.tick('', null, 20)
+  model.tap('V')
+  line(model, 610, FLOOR - 40, 170)
+  return Promise.resolve().then(() => {
+    model.tick('', null, 4)
+    check('drawn cloud: the recognizer is asked for a cloud and can say no', asked.join() === 'cloud' && model.count('cloud') === 0)
+  })
+}
+
+function groundAreaChecks() {
+  const level = makeLevel({
+    spawnX: 620,
+    bodies: [{ id: 'p1', kind: 'plank', x: 700, y: FLOOR - 96, w: 32, h: 96, movable: true }],
+    beats: [{ id: 'planks', at: 0, until: 60, script: [{ t: 0, creative: true, drawing: { x: 480, y: FLOOR - 300, w: 300, h: 300 } }] }],
+  })
+  const d = driver(level)
+  d.tick('', null, 20)
+  d.tap('V')
+  const p = d.state.player
+  d.at(p.x - 60, p.y + 10, false, 20)
+  for (let i = 0; i <= 30; i++) d.at(p.x - 60 + i * 5, p.y + 10 + (i % 2) * 6, true, 1)
+  d.at(p.x + 60, p.y - 100, false, 3)
+  const through = d.state.drawing.strokes[0]?.length ?? 0
+  d.scribble(500, FLOOR - 250, 120, 3)
+  check('drawing area from the ground up: strokes across the standing figure count', through > 20 && d.count('crane') === 1, `${through} points across the figure, ${d.count('crane')} crane events`)
+}
+
+function budChecks() {
+  const level = makeLevel({
+    spawnX: 400,
+    buds: [
+      { id: 'low', x: 470, y: FLOOR - 70, branch: { x: 430, y: FLOOR - 64, w: 96 } },
+      { id: 'high', x: 560, y: FLOOR - 140, branch: { x: 540, y: FLOOR - 128, w: 96 } },
+    ],
+    solids: [{ x: 700, y: FLOOR - 192, w: 300, h: 16, oneWay: true }],
+    beats: [{ id: 'climb', at: 0, until: Infinity, script: [{ t: 0, creative: true, palette: true }] }],
+  })
+  const d = driver(level)
+  d.tick('', null, 20)
+  const start = d.state.branches.map((b) => b.growth).join()
+  const offer = d.state.hint
+  d.until((s) => s.player.x >= 446, 'R', 3)
+  d.tick('J', null, 40)
+  d.tick('', null, 40)
+  const noBranch = near(d.state.player.y + PLAYER_H, FLOOR, 0.6)
+  d.tap('V')
+  d.at(486, FLOOR - 54, false, 20)
+  const hint = d.state.hint
+  const stroke = (id) => {
+    const b = d.state.buds.find((o) => o.id === id)
+    d.at(b.x - 10, b.y + 15, false, 20)
+    for (let i = 0; i <= 13; i++) d.at(b.x - 10 + i * 4, b.y + 15, true, 1)
+    d.at(b.x + 60, b.y - 30, false, 2)
+  }
+  stroke('low')
+  const low = d.state.buds[0]
+  const growAt = d.log.find((e) => e.type === 'grow')
+  const growing = d.state.branches[0].growth
+  d.tick('', null, 20)
+  const mid = d.state.branches[0].growth
+  d.tick('', null, 50)
+  check('buds: listed with their branches, branches start at growth 0, hint names the bud', start === '0,0' && d.state.buds.length === 2 && offer === 'PRESS V TO PAINT THE WORLD' && hint === 'PAINT THE BUD TO WAKE A BRANCH   V = BACK', `${offer} | ${hint}`)
+  check('buds: a bud is painted like a flower and its branch grows in 0.8 s', low.painted && low.progress === 1 && low.strokes.length > 0 && growAt?.id === 'low' && growing < 0.2 && mid > 0.2 && mid < 1 && d.state.branches[0].growth === 1 && d.state.branches[1].growth === 0, `growth ${fmt(growing, 2)} ${fmt(mid, 2)} ${fmt(d.state.branches[0].growth, 2)}`)
+  d.tap('V')
+  const onLow = d.until((s) => s.player.onGround && near(s.player.y + PLAYER_H, FLOOR - 64, 0.6), (s, t) => (Math.floor(t * 3) % 2 === 0 ? 'J' : ''), 4)
+  check('buds: no branch before painting, the grown branch carries the figure', noBranch && onLow, `figure feet ${fmt(d.state.player.y + PLAYER_H)}`)
+  d.until((s) => s.player.x >= 496, 'R', 3)
+  d.tick('RJ', null, 50)
+  d.tick('', null, 40)
+  const blocked = !near(d.state.player.y + PLAYER_H, FLOOR - 128, 0.6)
+  d.until((s) => s.player.onGround && near(s.player.y + PLAYER_H, FLOOR - 64, 0.6) && s.player.x > 440 && s.player.x < 500, (s, t) => (near(s.player.y + PLAYER_H, FLOOR - 64, 0.6) ? (s.player.x > 490 ? 'L' : s.player.x < 450 ? 'R' : '') : s.player.x > 470 ? 'L' : s.player.x < 440 ? 'R' : Math.floor(t * 3) % 2 === 0 ? 'J' : ''), 10)
+  d.tap('V')
+  stroke('high')
+  d.tick('', null, 60)
+  d.tap('V')
+  let leaping = false
+  const top = d.until((s) => s.player.onGround && near(s.player.y + PLAYER_H, FLOOR - 192, 0.6), (s, t) => {
+    const feetY = s.player.y + PLAYER_H
+    if (!s.player.onGround) return 'R' + (leaping ? 'J' : '')
+    const edge = near(feetY, FLOOR - 64, 0.6) ? 526 : near(feetY, FLOOR - 128, 0.6) ? 636 : null
+    if (edge === null) return 'L'
+    leaping = s.player.x + PLAYER_W >= edge - 30 && Math.floor(t * 30) % 2 === 0
+    return 'R' + (leaping ? 'J' : '')
+  }, 20)
+  check('buds: the second branch is missing until its bud is painted, then the way up is open', blocked && top && d.log.filter((e) => e.type === 'grow').length === 2, `figure at ${fmt(d.state.player.x)},${fmt(d.state.player.y + PLAYER_H)}`)
+}
+
+function owlPaintChecks() {
+  const level = makeLevel({
+    spawnX: 400,
+    beats: [
+      { id: 'climb', at: 0, until: 4, script: [{ t: 0, creative: true, palette: true, owl: { path: [{ t: 0, x: 520, y: FLOOR - 120 }], mood: 'smug' } }] },
+      { id: 'owl', at: 4, until: 60, done: { paintOwl: true, after: 0.3 }, script: [] },
+      { id: 'colour', at: 60, until: Infinity, script: [{ t: 0, hint: { text: 'THE END', until: 'forever' } }, { t: 0.1, emit: { type: 'dance', x: 500, y: 300, id: 'animals' } }] },
+    ],
+  })
+  const d = driver(level)
+  d.tick('', null, 30)
+  d.tap('V')
+  const o = d.state.owl
+  const row = (y, from = -8, to = 72) => {
+    d.at(o.x + from, o.y + y, false, 20)
+    for (let i = 0; i <= 16; i++) d.at(o.x + from + ((to - from) * i) / 16, o.y + y, true, 1)
+    d.at(o.x + 110, o.y + y, false, 3)
+  }
+  row(20)
+  const early = o.progress === 0 && d.count('stroke') === 0
+  d.until((s) => s.beat === 'owl', '', 4)
+  d.at(o.x + 30, o.y + 30, false, 20)
+  const hint = d.state.hint
+  row(12)
+  const one = o.progress
+  row(36)
+  const two = o.progress
+  const notYet = !o.painted && d.count('owlPainted') === 0
+  row(60)
+  const done = o.painted && o.progress === 1 && d.count('owlPainted') === 1 && o.strokes.length >= 3
+  const inBox = o.strokes.every((l) => l.points.every((p) => p.x >= -8.01 && p.x <= 72.01 && p.y >= -8.01 && p.y <= 80.01))
+  check('paint the owl: it is only a paint target in its beat, the hint says so', early && hint === 'PAINT THE OWL   V = BACK', `${hint}`)
+  check('paint the owl: three strokes are needed, progress rises with each', near(one, 1 / 3, 0.02) && near(two, 2 / 3, 0.02) && notYet && done && inBox, `progress ${fmt(one, 2)} ${fmt(two, 2)} ${fmt(o.progress, 2)}`)
+  d.until((s) => s.beat === 'colour', '', 3)
+  d.tick('', null, 30)
+  const dance = d.log.find((e) => e.type === 'dance')
+  check('script: emit sends a named event, a forever hint stays', d.state.beat === 'colour' && dance?.id === 'animals' && dance.x === 500 && d.state.hint === 'THE END', `${d.state.hint}`)
+  const again = driver({ ...level, beats: [level.beats[0], level.beats[1], { id: 'colour', at: 60, until: 61, script: [{ t: 0, hint: { text: 'THE END', until: 'forever' } }] }] })
+  again.tick('', null, 270)
+  again.tap('V')
+  const q = again.state.owl
+  for (const y of [12, 36, 60]) {
+    again.at(q.x - 8, q.y + y, false, 20)
+    for (let i = 0; i <= 16; i++) again.at(q.x - 8 + 5 * i, q.y + y, true, 1)
+    again.at(q.x + 110, q.y + y, false, 3)
+  }
+  again.tap('V')
+  again.tick('', null, 200)
+  check('script: the forever hint is still there after the last entry', again.state.finished && again.state.hint === 'THE END', `${again.state.beat} ${again.state.hint}`)
+}
+
 movementMetrics()
 crateMetrics()
 hangChecks()
@@ -1715,6 +1919,10 @@ creativeViewChecks()
 characterChecks()
 storyRun()
 await craneChecks()
+groundAreaChecks()
+await drawnCloudChecks()
+budChecks()
+owlPaintChecks()
 
 console.log('Metrics')
 for (const m of metrics) console.log(`  ${m.name}: ${fmt(m.value)}${m.unit ? ` ${m.unit}` : ''}`)

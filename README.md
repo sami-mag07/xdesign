@@ -162,6 +162,12 @@ Creative mode camera: on entering, the view frames the figure and the nearest th
 
 The crane body has `color`, the palette colour most of the drawing was made in, and `hookX`, `hookY`. Every body has `angle` in radians. From the `crane` event the crane arrives, the hook lowers, jerks, and swings the planks out in an arc with a damped pendulum, 2.9 seconds in total.
 
+Drawing things into the world: a script step `drawing { x, y, w, h, becomes: 'cloud', max: 3 }` turns every stroke of at least 160 pixels into a cloud the size of the stroke, in the colour it was drawn in, movable like any cloud. Beyond `max` the oldest one goes. `becomes: 'plank'` gives a falling plank.
+
+The crane builds itself from the drawing over 1.4 seconds (`crane.build`), lowers the hook, carries the planks along an arc and lays them down as a pile at `level.plankRest`. Planks and crane stay as scenery with `background: true` and `done: true`.
+
+A level can hold `buds: [{ id, x, y, branch: { x, y, w } }]`. A bud is painted like a flower, then its branch grows out and becomes a one-way platform. In an entry with `done { paintOwl: true }` the owl itself is painted, three strokes, with `owl.progress` and `owl.painted`.
+
 More level fields: `palette`, `night { from, to }`, `door { x, y, w, h }`, `perch`, solids with `oneWay: true`. More script steps: `next`, `visible`, `hint`, `creative` as true, false or `{ zoom }`, `rise { for }`, `burst { x, y }`, and `done` also takes `{ enter: true }` and `{ gift: true }`. More events: `color`, `stroke`, `enter`, `level`, `gift`, `rise`, `burst`.
 
 Four figures are playable: Lovabelle calls the crane with half the drawing, Fig paints twice as wide, Schnatti has a double jump (141 high, 200 wide instead of 83 and 120), Dock pushes twice as fast and is the only one who can shove planks.
