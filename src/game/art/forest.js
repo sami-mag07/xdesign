@@ -94,7 +94,7 @@ export function shaft(ctx, x, width, height, slant) {
   ctx.fill()
 }
 
-export function hut(ctx, th, x, base, w = 168, h = 112, glow = 0, doorAt = 0.24) {
+export function hut(ctx, th, x, base, w = 168, h = 112, glow = 0, doorAt = 0.24, open = 0) {
   const wall = th.ink(TONE.wood)
   const dark = th.ink(TONE.woodDark)
   fill(ctx, box(x + w * (doorAt < 0.5 ? 0.66 : 0.22), base - h - 58, 20, 50, 3), dark)
@@ -105,8 +105,19 @@ export function hut(ctx, th, x, base, w = 168, h = 112, glow = 0, doorAt = 0.24)
   fill(ctx, roof, th.ink(mix(TONE.woodDark, PAL.ink, 0.35)))
   if (th.moon) face(ctx, roof, 2.5, 3, MOON)
   const doorX = x + w * doorAt
-  fill(ctx, archWindowPath(doorX - 17, base - 62, 34, 64), th.ink(mix(TONE.woodDark, PAL.ink, 0.45)))
-  fill(ctx, disc(doorX + 9, base - 28, 2.4), th.ink(PAL.mustard))
+  const doorTone = th.ink(mix(TONE.woodDark, PAL.ink, 0.45))
+  if (open > 0.02) {
+    fill(ctx, archWindowPath(doorX - 17, base - 62, 34, 64), mix(th.ink([40, 44, 60]), [255, 214, 120], glow * 0.7))
+    ctx.save()
+    ctx.translate(doorX - 17, 0)
+    ctx.scale(1 - open * 0.82, 1)
+    fill(ctx, archWindowPath(0, base - 62, 34, 64), doorTone)
+    fill(ctx, disc(26, base - 28, 2.4), th.ink(PAL.mustard))
+    ctx.restore()
+  } else {
+    fill(ctx, archWindowPath(doorX - 17, base - 62, 34, 64), doorTone)
+    fill(ctx, disc(doorX + 9, base - 28, 2.4), th.ink(PAL.mustard))
+  }
   const winX = x + w * (1 - doorAt - 0.1 * Math.sign(0.5 - doorAt))
   const light = mix(th.ink([120, 150, 160]), [255, 214, 120], glow)
   fill(ctx, box(winX - 20, base - 76, 40, 40, 5), dark)
@@ -199,22 +210,76 @@ export function driftLeaf(ctx, x, y, angle, tone) {
   ctx.restore()
 }
 
-export function bigTree(ctx, th, x, base, height) {
+export function bigTree(ctx, th, x, base, height, slump = 0) {
   const bark = th.ink(mix(PAL.deep, PAL.ink, 0.25))
   const leaf = th.ink(PAL.petrol)
-  fill(ctx, poly([[x - 46, base + 10], [x + 50, base + 10], [x + 30, base - height * 0.5], [x + 34, base - height], [x - 30, base - height], [x - 26, base - height * 0.5]], 10), bark)
-  const top = base - height
-  fill(ctx, poly([[x - 26, top + 150], [x - 150, top + 126], [x - 154, top + 112], [x - 26, top + 104]], 5), bark)
-  fill(ctx, poly([[x + 28, top + 96], [x + 120, top + 48], [x + 118, top + 34], [x + 28, top + 54]], 5), bark)
+  const bend = slump * 46
+  const sag = slump * 44
+  const tx = x + bend
+  const top = base - height + sag
+  fill(ctx, poly([[x - 46, base + 10], [x + 50, base + 10], [x + 30 + bend * 0.25, base - height * 0.5], [tx + 34, top], [tx - 30, top], [x - 26 + bend * 0.25, base - height * 0.5]], 10), bark)
+  fill(ctx, poly([[tx - 26, top + 150], [tx - 150, top + 126 + sag * 0.8], [tx - 154, top + 112 + sag * 0.8], [tx - 26, top + 104]], 5), bark)
+  fill(ctx, poly([[tx + 28, top + 96], [tx + 120, top + 48 + sag * 0.9], [tx + 118, top + 34 + sag * 0.9], [tx + 28, top + 54]], 5), bark)
+  const squash = 1 - slump * 0.3
   ctx.fillStyle = css(leaf)
   ctx.beginPath()
-  disc(x, base - height - 20, 96)(ctx)
-  disc(x - 110, base - height + 10, 70)(ctx)
-  disc(x + 110, base - height + 4, 76)(ctx)
-  disc(x - 170, top + 110, 30)(ctx)
+  for (const [cx, cy, r] of [[tx + bend * 0.6, top - 20 + sag * 0.5, 96], [tx - 110, top + 10 + sag, 70], [tx + 110 + bend * 0.5, top + 4 + sag * 1.2, 76], [tx - 170, top + 110 + sag * 0.8, 30]]) {
+    ctx.moveTo(cx + r, cy)
+    ctx.ellipse(cx, cy, r, r * squash, 0, 0, Math.PI * 2)
+  }
   ctx.fill()
-  fill(ctx, disc(x - 36, base - height - 50, 34), th.ink(PAL.teal))
+  fill(ctx, disc(tx - 36 + bend * 0.6, top - 50 + sag * 0.7, 34 * squash), th.ink(PAL.teal))
   fill(ctx, disc(x + 6, base - 120, 9), th.ink(PAL.ink))
+}
+
+export function bud(ctx, th, x, y, w, h, trunkX, tone = null) {
+  const cx = x + w / 2
+  const cy = y + h / 2
+  const out = trunkX < cx ? 1 : -1
+  stroke(ctx, th.ink(mix(PAL.deep, PAL.ink, 0.25)), 5, c => {
+    c.moveTo(cx - out * (w * 0.5 + 14), cy + 8)
+    c.quadraticCurveTo(cx - out * w * 0.4, cy + 8, cx - out * 3, cy + 3)
+  })
+  ctx.fillStyle = css(tone ?? th.ink(PAL.grass))
+  ctx.beginPath()
+  budShape(ctx, cx, cy, Math.min(w, h) * 0.5, out)
+  ctx.fill()
+}
+
+export function budShape(ctx, cx, cy, r, out) {
+  ctx.moveTo(cx - out * r * 0.7, cy + r * 0.4)
+  ctx.bezierCurveTo(cx - out * r * 0.9, cy - r * 0.9, cx + out * r * 0.2, cy - r * 1.1, cx + out * r, cy - r * 0.9)
+  ctx.bezierCurveTo(cx + out * r * 0.9, cy + r * 0.3, cx + out * r * 0.1, cy + r, cx - out * r * 0.7, cy + r * 0.4)
+  ctx.closePath()
+}
+
+export function grownBranch(ctx, th, x, y, w, h, trunkX, growth, leafTone) {
+  const out = trunkX < x + w / 2 ? 1 : -1
+  const inner = out > 0 ? x : x + w
+  const g = Math.max(0, Math.min(1, growth))
+  if (g <= 0) return
+  const len = w * g
+  const bark = th.ink(mix(PAL.deep, PAL.ink, 0.25))
+  if ((out > 0 && trunkX < inner) || (out < 0 && trunkX > inner)) {
+    stroke(ctx, bark, 12, c => {
+      c.moveTo(trunkX, y + h + 46)
+      c.quadraticCurveTo(inner - out * 20, y + h + 30, inner + out * 8, y + h * 0.6)
+    })
+  }
+  solid(ctx, th, box(out > 0 ? inner : inner - len, y, len, h, h / 2), TONE.wood, SUN)
+  const leaf = Math.max(0, (g - 0.35) / 0.65)
+  if (leaf <= 0) return
+  const tip = inner + out * len
+  const pop = leaf < 1 ? 1 + 0.25 * Math.sin(leaf * Math.PI) : 1
+  const tone = leafTone ?? th.ink(PAL.grass)
+  ctx.fillStyle = css(tone)
+  ctx.beginPath()
+  for (const [dx, dy, rx, ry, rot] of [[-4, -5, 17, 10, 0.3], [12, 5, 15, 8, 0.6], [-30, -4, 13, 7, -0.3], [-56, 2, 11, 6, 0.2]]) {
+    if (len < -dx + 8) continue
+    ctx.moveTo(tip + out * dx, y + dy)
+    ctx.ellipse(tip + out * dx, y + dy, rx * leaf * pop, ry * leaf * pop, out * rot, 0, Math.PI * 2)
+  }
+  ctx.fill()
 }
 
 export function branch(ctx, th, x, y, w, h, trunkX) {
@@ -444,21 +509,49 @@ export function log(ctx, th, x, y, w, h, angle = 0, seed = 0) {
   ctx.restore()
 }
 
-export function cloudPlatform(ctx, th, x, y, w, h) {
-  const tone = th.ink([216, 206, 246])
-  const under = th.ink([170, 158, 226])
+export function cloudPlatform(ctx, th, x, y, w, h, tone = null, strokes = null) {
+  const top = tone ? th.ink(tone) : th.ink([216, 206, 246])
+  const under = tone ? th.ink(mix(tone, PAL.ink, 0.28)) : th.ink([170, 158, 226])
+  const drawn = strokes?.length ? strokes.flatMap(line => (line.points ?? line).filter((_, k) => k % 3 === 0)) : []
+  const shape = c => {
+    box(x, y + 2, w, h * 0.66, h * 0.33)(c)
+    if (drawn.length) {
+      for (const p of drawn) disc(x + p.x, Math.min(y + h * 0.5, y + p.y), 10)(c)
+    } else {
+      disc(x + w * 0.3, y + h * 0.3, h * 0.42)(c)
+      disc(x + w * 0.56, y + h * 0.2, h * 0.5)(c)
+      disc(x + w * 0.78, y + h * 0.36, h * 0.36)(c)
+    }
+  }
   ctx.fillStyle = css(under)
   ctx.beginPath()
   box(x, y + h * 0.3, w, h * 0.7, h * 0.35)(ctx)
   ctx.fill()
-  ctx.fillStyle = css(tone)
+  ctx.fillStyle = css(top)
   ctx.beginPath()
-  box(x, y + 2, w, h * 0.66, h * 0.33)(ctx)
-  disc(x + w * 0.3, y + h * 0.3, h * 0.42)(ctx)
-  disc(x + w * 0.56, y + h * 0.2, h * 0.5)(ctx)
-  disc(x + w * 0.78, y + h * 0.36, h * 0.36)(ctx)
+  shape(ctx)
   ctx.fill()
-  fill(ctx, box(x + 5, y + 1, w - 10, 4, 2), th.moon ? MOON : th.ink([246, 242, 255]))
+  if (strokes?.length) {
+    const local = true
+    ctx.save()
+    ctx.beginPath()
+    shape(ctx)
+    box(x, y + h * 0.3, w, h * 0.7, h * 0.35)(ctx)
+    ctx.clip()
+    if (local) ctx.translate(x, y)
+    ctx.strokeStyle = css(under)
+    ctx.lineWidth = 4
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    for (const line of strokes) {
+      const points = line.points ?? line
+      ctx.beginPath()
+      points.forEach((p, k) => (k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)))
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+  fill(ctx, box(x + 5, y + 1, w - 10, 4, 2), th.moon ? MOON : tone ? th.ink(mix(tone, [255, 255, 255], 0.6)) : th.ink([246, 242, 255]))
 }
 
 export function bucket(ctx, th, x, y, time = 0) {
@@ -496,6 +589,22 @@ function owlFace(ctx, mood, look) {
   disc(11.5, -13, 14.5)(ctx)
   poly([[-13, -4], [13, -4], [0, 9]], 3)(ctx)
   ctx.fill()
+  if (mood === 'happy') {
+    ctx.strokeStyle = css(PAL.ink)
+    ctx.lineWidth = 2.6
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.arc(-11.5, -11, 5, Math.PI * 1.1, Math.PI * 1.9)
+    ctx.moveTo(11.5 + 5 * Math.cos(Math.PI * 1.1), -11 + 5 * Math.sin(Math.PI * 1.1))
+    ctx.arc(11.5, -11, 5, Math.PI * 1.1, Math.PI * 1.9)
+    ctx.stroke()
+    fill(ctx, poly([[-4, -6], [4, -6], [0, 1]], 1.5), OWL.bone)
+    stroke(ctx, OWL.body, 2, c => {
+      c.moveTo(-5, 3)
+      c.quadraticCurveTo(0, 8, 5, 3)
+    })
+    return
+  }
   if (mood === 'scared') {
     ctx.fillStyle = css(PAL.cream)
     ctx.beginPath()
@@ -538,7 +647,7 @@ function owlFace(ctx, mood, look) {
 
 export function owl(ctx, x, y, time, o = {}) {
   const jolt = o.flinch ?? 0
-  const mood = jolt > 0.35 ? 'scared' : o.mood ?? 'smug'
+  const mood = o.painted ? 'happy' : jolt > 0.35 ? 'scared' : o.mood ?? 'smug'
   const facing = o.facing ?? -1
   const speed = Math.hypot(o.vx ?? 0, o.vy ?? 0)
   const swoop = Math.min(1, speed / 220)
@@ -560,18 +669,25 @@ export function owl(ctx, x, y, time, o = {}) {
   ctx.rotate(-lean)
   const canX = perched ? -30 : o.vacuum ? -6 : 0
   const canY = perched ? 11 : 44
-  fill(ctx, box(canX - 19, canY, 38, 24, 11), TONE.metal)
-  fill(ctx, box(canX - 19, canY + 8, 38, 5, 0), mix(TONE.metal, PAL.ink, 0.35))
-  fill(ctx, disc(canX - 10, canY + 25, 5), PAL.ink)
-  fill(ctx, disc(canX + 10, canY + 25, 5), PAL.ink)
+  const swell = o.inflate ?? 0
+  if (!o.popped) {
+    ctx.save()
+    ctx.translate(canX + Math.sin(time * 47) * 2.2 * swell, canY + 12 + Math.cos(time * 53) * 1.6 * swell)
+    ctx.scale(1 + swell * 0.9, 1 + swell * 0.9)
+    fill(ctx, box(-19, -12, 38, 24, 11), mix(TONE.metal, PAL.coral, swell * 0.5))
+    fill(ctx, box(-19, -4, 38, 5, 0), mix(TONE.metal, PAL.ink, 0.35))
+    fill(ctx, disc(-10, 13, 5), PAL.ink)
+    fill(ctx, disc(10, 13, 5), PAL.ink)
+    ctx.restore()
+  }
   const nozzleX = perched ? -58 : o.vacuum ? 56 : 44
   const nozzleY = perched ? 2 : o.vacuum ? 22 + Math.sin(time * 31) * 0.8 : 36
-  stroke(ctx, PAL.ink, 5, c => {
+  if (!o.popped) stroke(ctx, PAL.ink, 5, c => {
     c.moveTo(canX + (perched ? -16 : 16), canY + 10)
     if (perched) c.bezierCurveTo(canX - 34, canY - 8, nozzleX + 14, nozzleY - 16, nozzleX + 4, nozzleY + 2)
     else c.bezierCurveTo(canX + 44, canY + 16, nozzleX - 26, nozzleY + 20, nozzleX - 6, nozzleY)
   })
-  fill(ctx, poly([[nozzleX - 9, nozzleY - 7], [nozzleX + 14, nozzleY - 3], [nozzleX + 8, nozzleY + 15], [nozzleX - 12, nozzleY + 5]], 4), PAL.cream)
+  if (!o.popped) fill(ctx, poly([[nozzleX - 9, nozzleY - 7], [nozzleX + 14, nozzleY - 3], [nozzleX + 8, nozzleY + 15], [nozzleX - 12, nozzleY + 5]], 4), PAL.cream)
   if (o.vacuum) {
     for (let i = 0; i < 3; i++) {
       const k = (time * 2.2 + i / 3) % 1
@@ -608,6 +724,30 @@ export function owl(ctx, x, y, time, o = {}) {
   fill(ctx, poly([[30, -14], [29, -42], [8, -30]], 4), OWL.body)
   fill(ctx, OWL_HEAD, OWL.body)
   face(ctx, OWL_HEAD, 3, 2.5, OWL.lit)
+  if (o.strokes?.length) {
+    ctx.save()
+    ctx.beginPath()
+    OWL_HEAD(ctx)
+    OWL_BODY(ctx)
+    ctx.clip()
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 11
+    for (const line of o.strokes) {
+      const points = line.points ?? line
+      ctx.strokeStyle = css(o.tone ? o.tone(line.color) : PAL.coral)
+      ctx.beginPath()
+      points.forEach((p, k) => {
+        const px = (p.x - 32) * facing
+        const py = p.y - 36
+        if (k) ctx.lineTo(px, py)
+        else ctx.moveTo(px, py)
+      })
+      if (points.length === 1) ctx.lineTo((points[0].x - 32) * facing + 0.1, points[0].y - 36)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
   owlFace(ctx, mood, mood === 'scared' ? 0 : 2)
   ctx.restore()
   ctx.restore()

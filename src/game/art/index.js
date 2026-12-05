@@ -3,7 +3,7 @@ import {
   css, mix, rng, makeCanvas, fill, box, disc, ground, pile, crate, pawnShadow, buildOverlay, createMatte,
 } from './kit.js'
 import {
-  bigTree, branch, stump, fern, leafBranch, flower, flowerHead, flowerPose, mushroom, log, cloudPlatform, towerCrane, hut, bucket, owl, animal, driftLeaf, FLOWER_TONES,
+  bigTree, branch, bud, budShape, grownBranch, stump, fern, leafBranch, flower, flowerHead, flowerPose, mushroom, log, cloudPlatform, towerCrane, hut, bucket, owl, animal, driftLeaf, FLOWER_TONES,
 } from './forest.js'
 import { drawSkyLayer, drawFarLayer, drawMidLayer, drawNearLayer, drawShaftLayer, drawFrontLayer } from './scenery.js'
 import { createPaintMask } from './mask.js'
@@ -24,8 +24,8 @@ const WINDOW_LIGHT = [255, 214, 120]
 const LEAVES = 3
 const CLOSE_GAP = 2100
 const RISE_TONES = [PAL.coral, PAL.mustard, PAL.blue, PAL.pink, PAL.violet]
-const RAIN_TIME = 4
-const RAIN_DROPS = 36
+const RAIN_TIME = 6
+const RAIN_DROPS = 56
 const DRAIN_REACH = 900
 const POP_TIME = 0.45
 const HIGH_LANDING = 0.5
@@ -61,6 +61,11 @@ const COLOUR_SOURCES = {
 
 const SOLID_FLOOR_GAP = 8
 
+function treeHeight(level) {
+  const tops = [...level.solids.filter(s => s.oneWay).map(s => s.y), ...(level.buds ?? []).map(b => b.branch?.y ?? b.y)]
+  return Math.max(330, level.tree.y - (tops.length ? Math.min(...tops) : level.tree.y - 330) + 70)
+}
+
 function openTops(s, solids) {
   let spans = [[s.x, s.x + s.w]]
   for (const o of solids) {
@@ -79,10 +84,7 @@ function openTops(s, solids) {
 function drawPlay(ctx, th, level) {
   const worldH = level.height ?? VIEW_H
   const perches = level.solids.filter(s => s.oneWay)
-  if (level.tree) {
-    const top = perches.length ? Math.min(...perches.map(s => s.y)) : level.tree.y - 330
-    bigTree(ctx, th, level.tree.x, level.tree.y + 12, Math.max(330, level.tree.y - top + 70))
-  }
+  if (level.tree && !level.buds?.length) bigTree(ctx, th, level.tree.x, level.tree.y + 12, treeHeight(level))
   for (const s of perches) branch(ctx, th, s.x, s.y, s.w, s.h, level.tree ? level.tree.x : s.x + s.w / 2)
   if (level.perch) {
     const cx = level.perch.x + level.perch.w / 2
@@ -116,8 +118,8 @@ function drawPlay(ctx, th, level) {
 }
 
 function drawBody(ctx, th, b) {
-  if (b.kind === 'plank') log(ctx, th, b.x, b.y, b.w, b.h, b.angle ?? 0, Math.round(b.w + b.h + (b.id?.length ?? 0) + (b.id?.charCodeAt(b.id.length - 1) ?? 0)))
-  else if (b.kind === 'cloud') cloudPlatform(ctx, th, b.x, b.y, b.w, b.h)
+  if (b.kind === 'cloud') cloudPlatform(ctx, th, b.x, b.y, b.w, b.h, b.color ? toneOf(b.color, null) : null, b.strokes)
+  else if (b.kind === 'plank') log(ctx, th, b.x, b.y, b.w, b.h, b.angle ?? 0, Math.round(b.w + b.h + (b.id?.length ?? 0) + (b.id?.charCodeAt(b.id.length - 1) ?? 0)))
   else if (b.kind !== 'crane') crate(ctx, th, b.x, b.y, b.w, b.h)
 }
 
@@ -268,6 +270,12 @@ function createScene(level) {
   let scribble = null
   let flinchAt = -10
   let riseJob = null
+  let enterAt = null
+  let enterFrom = null
+  let owlDoneAt = null
+  let owlPop = null
+  let doorOpen = 0
+  let lastProgress = 0
   let burstJob = null
   const puffs = []
   const noise = rng(77)
@@ -288,6 +296,7 @@ function createScene(level) {
       cover = 'mixed'
     } else if (event.type === 'rise') {
       riseJob = { x: event.x, y: event.y, at: state.time, time: Math.max(0.2, event.r ?? 1.5) }
+      if (owlDoneAt !== null) owlPop = state.time
     } else if (event.type === 'burst') {
       burstJob = { x: event.x, y: event.y, at: state.time }
       riseJob = null
@@ -317,7 +326,12 @@ function createScene(level) {
         const b = blooms.get(f.id ?? i)
         if (b && Math.abs(dx) < 44) b.kickSpeed += (dx < 0 ? -1 : 1) * (event.type === 'land' ? 70 : 36)
       })
-    } else if (event.type === 'return' || event.type === 'crane') {
+    } else if (event.type === 'enter') {
+      enterAt = state.time
+      enterFrom = { x: state.player.x + state.player.w / 2, y: state.player.y + state.player.h }
+    } else if (event.type === 'owlPainted') {
+      owlDoneAt = state.time
+    } else if (event.type === 'return' || event.type === 'crane' || event.type === 'cloud' || event.type === 'drawn') {
       if (event.id) pops.set(event.id, state.time)
       if (event.type === 'crane') for (const b of state.bodies ?? []) if (b.kind === 'crane') pops.set(b.id, state.time)
       dust(event.x, event.y, 3)
@@ -552,7 +566,24 @@ function createScene(level) {
     haze(370, 16, 0.2, 9, 4)
     ctx.save()
     ctx.translate(-camX, -camY)
-    if (hutBox) hut(ctx, theme, hutBox.x, hutBox.base, HUT_BOX.w, HUT_BOX.h, level.night ? clamp(night * 1.6 - 0.3, 0, 1) : 0.5, doorAt)
+    if (hutBox) {
+      const lamp = enterAt === null ? 1 : clamp(1 - (state.time - enterAt - 1.3) / 0.5, 0, 1)
+      hut(ctx, theme, hutBox.x, hutBox.base, HUT_BOX.w, HUT_BOX.h, (level.night ? clamp(night * 1.6 - 0.3, 0, 1) : 0.5) * lamp, doorAt, doorOpen)
+    }
+    if (level.tree && level.buds?.length) {
+      const grown = state.branches ?? []
+      const energy = grown.length ? grown.reduce((n, g) => n + clamp(g.growth ?? 0, 0, 1), 0) / grown.length : 1
+      bigTree(ctx, theme, level.tree.x, level.tree.y + 12, treeHeight(level), 1 - ease(energy))
+      grown.forEach((g, i) => {
+        const source = (state.buds ?? []).find(item => item.id === g.id)
+        const leaf = source?.strokes?.length ? toneOf(source.strokes[0].color, null) : null
+        grownBranch(ctx, theme, g.x, g.y, g.w, g.h ?? 16, level.tree.x, g.growth ?? 0, leaf)
+      })
+      for (const item of state.buds ?? []) {
+        if (item.painted) continue
+        bud(ctx, theme, item.x, item.y, item.w ?? 32, item.h ?? 32, level.tree.x)
+      }
+    }
     const distant = { ...theme, ink: c => mix(theme.ink(c), theme.ink(PAL.mist), 0.38), light: false, moon: false }
     for (const b of state.bodies ?? []) {
       if (!b.background || b.kind === 'crane') continue
@@ -592,17 +623,21 @@ function createScene(level) {
 
   function drawCrane(ctx, th, b, state) {
     const cx = b.x + b.w / 2
+    const boxed = b.jibX !== undefined
     if (craneSeen === null || craneSeen.id !== b.id) {
-      const side = cx + 150 < worldW - 60 ? 1 : -1
-      craneSeen = { id: b.id, last: state.time, side, mastX: cx + side * 150, ground: groundBelow(state, cx + side * 150, state.camera.y), jibY: b.y + 4, hookY: b.hookY ?? b.y + b.h, dip: 0, dipSpeed: 0, rest: new Map(), lifted: new Set(), sketch: b.strokes ?? scribble }
+      const side = boxed ? (b.jibX < cx ? 1 : -1) : cx + 150 < worldW - 60 ? 1 : -1
+      const mastX = boxed ? (side > 0 ? b.x + b.w - 22 : b.x + 22) : cx + side * 150
+      craneSeen = { id: b.id, last: state.time, side, mastX, ground: boxed ? b.y + b.h : groundBelow(state, mastX, state.camera.y), jibY: boxed ? b.jibY - 16 : b.y + 4, hookY: b.hookY ?? b.y + b.h, dip: 0, dipSpeed: 0, rest: new Map(), lifted: new Set(), sketch: b.strokes ?? (state.drawing?.strokes?.length ? state.drawing.strokes.map(line => ({ color: line.color, points: (line.points ?? line).map(q => ({ x: q.x, y: q.y })) })) : scribble) }
       for (const body of state.bodies ?? []) if (body.kind === 'plank') craneSeen.rest.set(body.id, body.y)
     }
     const c = craneSeen
     const dt = clamp(state.time - c.last, 0, 0.05)
     c.last = state.time
     const build = clamp(b.build ?? 1, 0, 1)
-    if (build >= 1) c.jibY += (b.y + 4 - c.jibY) * Math.min(1, dt * 6)
-    else c.jibY = b.y + 4
+    const wantY = boxed ? b.jibY - 16 : b.y + 4
+    if (build >= 1) c.jibY += (wantY - c.jibY) * Math.min(1, dt * 6)
+    else c.jibY = wantY
+    const trolleyX = boxed ? b.jibX : cx
     const hookX = b.hookX ?? cx
     const hookY = b.hookY ?? b.y + b.h
     const pull = (c.hookY - hookY) / Math.max(dt, 0.001)
@@ -619,7 +654,7 @@ function createScene(level) {
     c.dip += c.dipSpeed * dt
     const tone = toneOf(b.color, PAL.mustard)
     const ground = Math.min(c.ground, worldH)
-    const reach = Math.abs(cx - c.mastX) + 46
+    const reach = Math.abs(trolleyX - c.mastX) + 46
     const solidity = build >= 1 ? 1 : clamp((build - 0.55) / 0.45, 0, 1)
 
     if (build < 1 && c.sketch?.length) {
@@ -665,7 +700,7 @@ function createScene(level) {
     if (solidity <= 0) return
     ctx.save()
     ctx.globalAlpha = solidity
-    towerCrane(ctx, th, { tone, mastX: c.mastX, groundY: ground, jibY: c.jibY, trolleyX: cx, hookX, hookY, dip: clamp(c.dip, -5, 8) })
+    towerCrane(ctx, th, { tone, mastX: c.mastX, groundY: ground, jibY: c.jibY, trolleyX, hookX, hookY, dip: clamp(c.dip, -5, 8) })
     ctx.restore()
   }
 
@@ -688,6 +723,32 @@ function createScene(level) {
       drawBody(ctx, b.kind === 'cloud' ? blend(COLOUR, NIGHT.near, clamp(state.night ?? 0, 0, 1) * 0.8) : theme, b)
     }
     drawFlowers(ctx, theme, state, flowers, state.camera.x - 40, true)
+    if (level.tree) {
+      for (const item of state.buds ?? []) {
+        if (item.painted) continue
+        const w = item.w ?? 32
+        const h = item.h ?? 32
+        const out = level.tree.x < item.x + w / 2 ? 1 : -1
+        ctx.save()
+        ctx.beginPath()
+        budShape(ctx, item.x + w / 2, item.y + h / 2, Math.min(w, h) * 0.5, out)
+        ctx.fillStyle = css(PAL.cream, 0.94)
+        ctx.fill()
+        ctx.clip()
+        ctx.lineCap = 'round'
+        ctx.lineJoin = 'round'
+        ctx.lineWidth = STROKE_WIDTH
+        for (const line of item.strokes ?? []) {
+          const points = line.points ?? line
+          ctx.strokeStyle = css(toneOf(line.color, PAL.coral))
+          ctx.beginPath()
+          points.forEach((p, k) => (k ? ctx.lineTo(item.x + p.x, item.y + p.y) : ctx.moveTo(item.x + p.x, item.y + p.y)))
+          if (points.length === 1) ctx.lineTo(item.x + points[0].x + 0.1, item.y + points[0].y)
+          ctx.stroke()
+        }
+        ctx.restore()
+      }
+    }
   }
 
   function draw(ctx, state) {
@@ -714,6 +775,17 @@ function createScene(level) {
       bird.hurry = !bird.perched && owlLast.sat !== undefined && state.time - owlLast.sat < 1.5
       bird.flinch = clamp(1 - (state.time - flinchAt) / 0.45, 0, 1)
       if (bird.perched) bird.facing = toPlayer
+      const progress = rawOwl.progress ?? 0
+      if (progress > lastProgress + 0.04 && !rawOwl.painted) {
+        flinchAt = state.time
+        lastProgress = progress
+        bird.flinch = 1
+      }
+      bird.strokes = rawOwl.strokes
+      bird.painted = !!rawOwl.painted
+      bird.tone = c => toneOf(c, PAL.coral)
+      bird.inflate = owlDoneAt === null ? 0 : clamp((state.time - owlDoneAt) / 1.6, 0, 1)
+      bird.popped = owlPop !== null
     } else {
       owlLast = null
     }
@@ -765,6 +837,10 @@ function createScene(level) {
     const night = clamp(state.night ?? 0, 0, 1)
     const theme = cover === 'full' ? blend(COLOUR, NIGHT.play, night) : blend(GREY_PLAY, NIGHT_GREY.play, night)
     const shown = player.visible !== false
+    const door = level.door
+    const atDoor = door && shown && player.onGround && player.x + player.w / 2 > door.x - 6 && player.x + player.w / 2 < door.x + door.w + 6 && Math.abs(player.y + player.h - (door.y + door.h)) < 6
+    const entering = enterAt !== null && state.time - enterAt < 0.55
+    doorOpen += ((atDoor || entering ? 1 : 0) - doorOpen) * Math.min(1, dt * 7)
     const px = player.x + player.w / 2
     const feet = player.y + player.h
     const cursor = state.cursor?.visible ? state.cursor : null
@@ -792,6 +868,19 @@ function createScene(level) {
     const aim = cursor ? Math.atan2(cursor.y - (feet - 15 * squash), cursor.x - (px + facing * reach)) - Math.PI / 2 : facing * -1.1
     if (shown) figure(ctx, player.character ?? 'pawn', px, feet, squash, facing, state.time, player.mood ?? 'neutral', tilt, player.onGround && Math.abs(player.vx ?? 0) < 8)
     if (shown && creative) drawBrush(ctx, px + facing * reach, feet - 15 * squash, 0.5, aim, paint, false, state.time, 36)
+    if (!shown && entering && door && enterFrom) {
+      const k = ease(clamp((state.time - enterAt) / 0.5, 0, 1))
+      const gx = enterFrom.x + (door.x + door.w / 2 - enterFrom.x) * k
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(door.x - 6, door.y - 30, door.w + 12, door.h + 30)
+      ctx.clip()
+      ctx.globalAlpha = 1 - k * k
+      ctx.translate(gx, enterFrom.y)
+      ctx.scale(1 - 0.22 * k, 1 - 0.22 * k)
+      figure(ctx, player.character, 0, 0, 1, 1, state.time, 'neutral', 0, false)
+      ctx.restore()
+    }
 
     if (night > 0.6) {
       const show = (night - 0.6) / 0.4
@@ -830,14 +919,32 @@ function createScene(level) {
     }
     if (burstJob) {
       const t = state.time - burstJob.at
-      if (t < 0.7) {
-        const k = t / 0.7
-        for (let i = 0; i < 12; i++) {
-          const a = (i / 12) * Math.PI * 2 + 0.2
-          const d = 30 + 190 * ease(k)
-          fill(ctx, disc(burstJob.x + Math.cos(a) * d, burstJob.y + Math.sin(a) * d, 13 * (1 - k) + 3), RISE_TONES[i % RISE_TONES.length])
+      if (t < 1.4) {
+        ctx.lineCap = 'round'
+        for (let i = 0; i < 14; i++) {
+          const a = (i / 14) * Math.PI * 2 + 0.2
+          const k = clamp(t / 0.7, 0, 1)
+          const far = 60 + 760 * ease(k)
+          const near = 40 + 760 * ease(clamp((t - 0.35) / 0.9, 0, 1))
+          if (near >= far) continue
+          ctx.strokeStyle = css(RISE_TONES[i % RISE_TONES.length])
+          ctx.lineWidth = 16 - (i % 3) * 4
+          ctx.beginPath()
+          ctx.moveTo(burstJob.x + Math.cos(a) * near, burstJob.y + Math.sin(a) * near)
+          ctx.lineTo(burstJob.x + Math.cos(a) * far, burstJob.y + Math.sin(a) * far)
+          ctx.stroke()
         }
-        fill(ctx, disc(burstJob.x, burstJob.y, 26 + 60 * k), PAL.cream, 1 - k)
+        for (let ring = 0; ring < 3; ring++) {
+          const k = clamp((t - ring * 0.16) / 0.8, 0, 1)
+          if (k <= 0 || k >= 1) continue
+          const count = 12 + ring * 6
+          for (let i = 0; i < count; i++) {
+            const a = (i / count) * Math.PI * 2 + ring * 0.4
+            const d = (40 + ring * 30) + (230 + ring * 120) * ease(k)
+            fill(ctx, disc(burstJob.x + Math.cos(a) * d, burstJob.y + Math.sin(a) * d, (15 - ring * 3) * (1 - k) + 3), RISE_TONES[(i + ring) % RISE_TONES.length])
+          }
+        }
+        if (t < 0.6) fill(ctx, disc(burstJob.x, burstJob.y, 30 + 120 * (t / 0.6)), PAL.cream, 1 - t / 0.6)
       }
     }
     ctx.restore()
