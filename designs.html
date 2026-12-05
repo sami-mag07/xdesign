@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>xdesign Entwürfe</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 20px 24px 40px;
+        background: #17151f;
+        color: #e9e4f2;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 18px;
+        align-items: center;
+        margin-bottom: 18px;
+      }
+      h1 { font-size: 16px; font-weight: 600; margin: 0 12px 0 0; }
+      button {
+        font: inherit;
+        color: #b9b2c8;
+        background: none;
+        border: 0;
+        padding: 4px 0;
+        cursor: pointer;
+        border-bottom: 2px solid transparent;
+      }
+      button.on { color: #fff; border-bottom-color: #f2b441; }
+      label { color: #b9b2c8; cursor: pointer; }
+      #grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        max-width: 1320px;
+        gap: 28px 24px;
+      }
+      h2 { font-size: 15px; font-weight: 600; margin: 0; }
+      section p { margin: 2px 0 8px; color: #a59eb5; }
+      .screen {
+        position: relative;
+        aspect-ratio: 640 / 486;
+        border-radius: 7% / 9%;
+        overflow: hidden;
+        background: #000;
+      }
+      canvas { width: 100%; height: 100%; display: block; }
+      .lines { position: absolute; inset: 0; pointer-events: none; display: none; }
+      .crt .lines {
+        display: block;
+        background:
+          repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 3px),
+          radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55));
+      }
+      .swatches { display: flex; margin-top: 8px; height: 10px; }
+      .swatches i { flex: 1; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Vier Entwürfe für die Spielwelt</h1>
+      <button data-mode="split" class="on">Grau und bunt</button>
+      <button data-mode="colour">Nur bunt</button>
+      <button data-mode="grey">Nur grau</button>
+      <label><input type="checkbox" id="crt" /> Röhren-Look</label>
+    </header>
+    <div id="grid"></div>
+    <script type="module" src="/src/designs.js"></script>
+  </body>
+</html>
