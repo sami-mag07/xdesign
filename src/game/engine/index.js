@@ -95,8 +95,9 @@ export const TUNING = {
   playZoom: 1.12,
   closeUpFrom: 1.2,
   closeUpFull: 1.5,
-  cameraMaxStep: 5.5,
-  cameraCatchUp: 3,
+  cameraMaxStep: 4.5,
+  cameraCatchUp: 1.3,
+  skipSpeed: 8,
   cameraReturn: 4,
   zoomPunch: 0.015,
   zoomPunchTime: 0.3,
@@ -328,6 +329,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   let actionHeld = false
   let pending = { creative: false, back: false, press: false, release: false, pick: null, cycle: 0 }
   let backHeld = false
+  let skipArmed = false
   let pickHeld = null
   let cycleHeld = 0
   let actionDown = false
@@ -1804,16 +1806,17 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     const jump = Boolean(input.jump)
     const creative = Boolean(input.creative)
     const action = Boolean(input.action) || Boolean(input.pointer?.down)
-    // Holding Escape fast-forwards locked story beats (cutscenes without a goal): deliberate
-    // enough for a presenter, out of reach of a button-mashing child.
+    const back = Boolean(input.back)
+    if (back && !backHeld) {
+      pending.back = true
+      skipArmed = state.mode === 'play'
+    }
+    backHeld = back
     const entry = entries[entryIndex]
-    const skip = Boolean(input.back) && director.lock && entry && !entry.done && !state.finished && !state.next
-    accumulator += clamp(dt, 0, 0.1) * (skip ? 8 : 1)
+    const skip = back && skipArmed && state.mode === 'play' && director.lock && entry && !entry.done && !state.finished && !state.next
+    accumulator += clamp(dt, 0, 0.1) * (skip ? T.skipSpeed : 1)
     let jumpPressed = jump && !jumpHeld
     if (creative && !creativeHeld) pending.creative = true
-    const back = Boolean(input.back)
-    if (back && !backHeld) pending.back = true
-    backHeld = back
     if (action && !actionHeld) pending.press = true
     if (!action && actionHeld) pending.release = true
     jumpHeld = jump

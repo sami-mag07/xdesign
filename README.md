@@ -156,6 +156,10 @@ In creative mode the arrow keys move the cursor at 260 pixels a second, a moving
 
 The crane: strokes are collected inside the drawing area. Once they add up to 400 pixels the engine asks `recognize(strokes)`, passed as `createEngine({ level, character, recognize })`. It may return a label or a promise of one, only `crane` calls the crane. Without it every drawing counts as a crane. The crane arrives, lifts every plank out over 2.5 seconds and leaves.
 
+Camera: in play the view is zoomed to 1.12 and follows the figure with a soft look-ahead. A script step `camera { zoom }` without `x` and `y` keeps following, `camera { zoom: 1 }` is the overview for a puzzle, `camera { look: { x, y }, for, zoom }` pans to a spot, stays and returns by itself. No camera move is faster than 4.5 pixels a frame on screen. `camera.mode` is `follow`, `script`, `return`, `enter` or `creative`. Shake comes from the engine as `camera.shakeX` and `camera.shakeY`, already clamped inside the world: a hard landing, a plank hitting the ground, the crane setting down, the owl's vacuum, the burst. While something is painted or drawn the camera stands still. `node src/game/engine/cameraCheck.js` plays both levels and counts jumps, zoom steps, frames outside the world and frames that move while painting.
+
+Holding Escape fast-forwards a locked scene without a goal, never a puzzle.
+
 Painting: a flower carries `progress` from 0 to 1 and `strokes: [{ color, points }]` with points relative to its top-left corner. The brush reaches about 11 pixels, a flower counts as painted at 50 percent coverage, one stroke through the flower is enough. The renderer fills the rest once `painted` is true.
 
 Creative mode camera: on entering, the view frames the figure and the nearest thing to paint or move, zoom at most 1.3, and then stands still. It only pans while the cursor is in the outer 15 percent of the screen. With a mouse the cursor is exactly under the pointer. V or Escape always leave at once.

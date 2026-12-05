@@ -849,12 +849,13 @@ function createScene(level) {
     update(state, dt, flowers, bird)
 
     const zoom = clamp(state.camera.zoom ?? 1, 0.25, 4)
-    const shake = Math.max(0, state.camera.shake ?? 0)
+    const given = state.camera.shakeX !== undefined
+    const shake = given ? 0 : Math.max(0, state.camera.shake ?? 0)
     const viewW = VIEW_W / zoom
     const viewH = VIEW_H / zoom
-    const viewX = worldW >= viewW ? clamp(state.camera.x, 0, worldW - viewW) : (worldW - viewW) / 2
-    const viewY = worldH >= viewH ? clamp(state.camera.y, 0, worldH - viewH) : worldH - viewH
-    const snap = zoom === 1 ? Math.round : v => v
+    const viewX = worldW >= viewW ? clamp(state.camera.x + (state.camera.shakeX ?? 0), 0, worldW - viewW) : (worldW - viewW) / 2
+    const viewY = worldH >= viewH ? clamp(state.camera.y + (state.camera.shakeY ?? 0), 0, worldH - viewH) : worldH - viewH
+    const snap = zoom === 1 && !given ? Math.round : v => v
     const camX = snap(viewX + viewW / 2 - VIEW_W / 2)
     const camY = snap(viewY + viewH / 2 - VIEW_H / 2)
     const scale = zoom * (1 + (shake * 2) / 480)

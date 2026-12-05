@@ -378,6 +378,51 @@ function respawnChecks() {
   check('respawn: after letting go the figure moves at once', tapper.state.player.x < x - 15)
 }
 
+function skipChecks() {
+  const level = makeLevel({
+    flowers: [{ id: 'f', x: 360, y: FLOOR - 32 }],
+    beats: [
+      { id: 'meadow', at: 0, until: 16, script: [{ t: 0, lock: true, creative: true, palette: true }] },
+      { id: 'energy', at: 16, until: 32, done: { energy: 1 }, script: [{ t: 0, lock: true }] },
+      { id: 'run', at: 32, until: 48, script: [{ t: 0, lock: false }] },
+      { id: 'hut', at: 48, until: Infinity, script: [] },
+    ],
+  })
+  const timeTo = (d, beat, keys, limit = 60) => {
+    let frames = 0
+    while (d.state.beat !== beat && frames < limit * 60) {
+      d.tick(keys)
+      frames++
+    }
+    return frames / 60
+  }
+  const plain = driver(level)
+  const slow = timeTo(plain, 'energy', '')
+  const d = driver(level)
+  const fast = timeTo(d, 'energy', 'X')
+  d.tick('X', null, 60 * 4)
+  const puzzleHeld = d.state.beat === 'energy' && near(d.state.beatTime, 4, 0.2)
+  d.tick('', null, 4)
+  d.tap('V')
+  d.scribble(364, FLOOR - 22, 24, 8, 2)
+  d.tap('V')
+  const inRun = d.state.beat === 'run'
+  const t0 = d.state.beatTime
+  d.tick('X', null, 120)
+  const freeBeat = near(d.state.beatTime - t0, 2, 0.1)
+  check('skip: holding Escape runs a locked scene without a goal eight times as fast', near(slow, 16, 0.1) && near(fast, 2, 0.1), `${fmt(slow)} s against ${fmt(fast)} s`)
+  check('skip: a puzzle is never skipped, nor a scene in which the figure can move', puzzleHeld && inRun && freeBeat, `puzzle ${puzzleHeld}, free beat ran ${fmt(d.state.beatTime - t0)} s in 2 s`)
+  const c = driver(level)
+  c.tick('', null, 30)
+  c.tap('V')
+  const before = c.state.time
+  c.tick('X', null, 60)
+  const left = c.state.mode === 'play' && near(c.state.time - before, 1, 0.05)
+  c.tick('', null, 3)
+  c.tick('X', null, 60)
+  check('skip: Escape inside creative mode only leaves it, a new press then skips', left && c.state.time - before > 8, `${fmt(c.state.time - before)} s passed`)
+}
+
 function hangChecks() {
   {
     const level = makeLevel({
@@ -2091,6 +2136,7 @@ movementMetrics()
 crateMetrics()
 hangChecks()
 respawnChecks()
+skipChecks()
 stepPuzzle()
 stackPuzzle()
 returnRule()
