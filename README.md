@@ -56,15 +56,25 @@ The contract is one function in `src/game/index.js`: `mountGame(container)` puts
 
 The character and the world are our own. Other games are a reference for pacing and mechanics, not a source for characters, art or levels.
 
-### The level
+### The story
 
-One level, two minutes, because the pitch is two minutes long.
+Everything on screen is in English. The world is a meadow in a forest, by day. The villain is an owl of our own design with a vacuum cleaner without a brand.
 
-1. Intro, about 10 seconds: the world is in colour, a villain pulls the colour out of it, everything turns grey.
-2. Play, about 100 seconds: the figure hops through the grey world and paints it again. Where it hops, colour comes back in a trail. Three paint pots sit behind small push puzzles, each one floods its part of the world with colour.
-3. End, about 10 seconds: the third pot brings the whole world back, the villain leaves.
+| Beat | Seconds | What happens |
+|---|---|---|
+| Menu | before the clock | Dark blue screen with the title. Left and right pick a character, Enter starts the story. Characters differ in one ability, for example a double jump or more strength. |
+| 1 Meadow | 0 to 12 | The meadow is full of bright flowers. The owl swoops in, a speech bubble, the vacuum pulls every colour out of the world. The owl leaves. |
+| 2 Sad | 12 to 20 | The figure turns sad, the camera moves in, bubble "I don't know what to do...", the camera moves out. A brush with a palette appears bottom right, a sign shows the key V. |
+| 3 Energy | 20 to 40 | Bubble "Out of energy. Paint the flowers." V opens creative mode. Painting the grey flowers fills the energy. |
+| 4 Planks | 40 to 65 | The owl comes back, glares and throws planks across the way. In creative mode the planks can be dragged aside, or the player draws a crane and a crane appears and lifts them into the background. |
+| 5 Clouds | 65 to 100 | A short jump and run over a gap. In creative mode the clouds light up as movable and are arranged as steps. |
+| 6 Colour | 100 to 120 | The owl sits at a tree. The figure reaches it, the owl flies off and leaves the paint bucket. The figure jumps in, the screen shakes and goes dark, then the whole world is in colour and a few animals dance. |
 
-The feel is a calm puzzle platformer: hop, push and pull objects to build a way, no enemies to fight, no timer on screen, no way to die. Falling puts the figure back on the last safe ground.
+Creative mode is a focus mode: the world dims a little, everything that can be moved or painted lights up, a cursor appears. Arrow keys or the mouse move the cursor, Space or a click grabs, drops and paints. V leaves it again. While it is open the figure stands still.
+
+There is no trail of colour from hopping any more. Colour comes back by painting in creative mode and, at the end, from the bucket.
+
+The crane is staged: any drawing with enough strokes inside the drawing area turns into the crane. A real model that looks at the drawing can replace that check later behind a server route.
 
 ### How the three parts fit
 
@@ -75,22 +85,31 @@ The engine owns one state object and hands it to the others every frame:
 ```js
 state = {
   time,
-  phase,
-  phaseTime,
+  beat,
+  beatTime,
   finished,
-  player: { x, y, w, h, vx, vy, onGround, facing, squash, pushing, grabbing },
-  bodies: [{ id, kind, x, y, w, h }],
-  pots: [{ id, x, y, done }],
-  villain: { x, y, visible },
-  camera: { x, y },
+  mode,
+  player: { x, y, w, h, vx, vy, onGround, facing, squash, pushing, grabbing, mood, character },
+  owl: { x, y, visible, mood, vacuum },
+  bodies: [{ id, kind, x, y, w, h, movable, held }],
+  flowers: [{ id, x, y, painted }],
+  bucket: { x, y, visible },
+  cursor: { x, y, visible, holding },
+  energy,
+  bubble: { who, text },
+  sign: { x, y, key, visible },
+  drawing: { active, x, y, w, h, strokes },
+  camera: { x, y, zoom, shake },
   color,
   events: [{ type, x, y, r, id }],
 }
 ```
 
-All `x` and `y` are top-left corners. The player is 24 by 30, a pot is a 32 by 32 touch box.
+`beat` is `meadow`, `sad`, `energy`, `planks`, `clouds`, `colour` or `done`, `beatTime` counts seconds inside it. `mode` is `play` or `creative`. `mood` is `happy`, `neutral`, `sad` for the figure and `smug`, `angry`, `scared` for the owl. `energy` and `color` go from 0 to 1. `bubble` is null when nobody speaks, `who` is `owl`, `player` or `hint`. Body kinds: `crate`, `plank`, `cloud`, `crane`.
 
-`phase` is `intro`, `play` or `end`. The end phase starts when every pot is done, `finished` turns true after its 10 seconds, the figure can keep hopping in it. `color` goes from 0 to 1 and is the share of the world that is painted.
+`input` is `{ left, right, up, down, jump, grab, creative, action, pointer: { x, y, down } }`. `creative` is the V key, `action` is Space inside creative mode, `pointer` is in screen pixels and null without a mouse.
+
+All `x` and `y` are top-left corners. The player is 24 by 30.
 
 `squash` is 1 at rest, down to 0.55 when squashed, up to 1.4 when stretched. Draw the height times `squash` and the width divided by it, anchored at the feet.
 
@@ -98,30 +117,37 @@ All `x` and `y` are top-left corners. The player is 24 by 30, a pot is a 32 by 3
 
 | Event | Fields |
 |---|---|
-| `paint` | `x`, `y` at the feet, `r` |
-| `pot` | `id`, `x`, `y`, `r` |
+| `paint` | `id` of the flower, `x`, `y` |
+| `drain` | `x`, `y` at the owl, `r` is the duration in seconds |
+| `flood` | `x`, `y` at the bucket, the whole world turns to colour |
+| `mode` | `id` is `creative` or `play` |
+| `grab`, `drop` | `id`, `x`, `y` in creative mode |
+| `throw` | `id` of a plank, `x`, `y` |
+| `crane` | `x`, `y` when the drawing turns into the crane |
+| `bubble` | `id` is who speaks |
 | `hop` | `x`, `y`, `r` is 1 for a hop and 2 for a jump |
 | `land` | `x`, `y`, `r` from 0.2 to 1 as impact, with `id` when a body landed |
 | `push` | `id`, `x`, `y`, at most every 0.3 seconds while a body moves |
-| `drain` | `x`, `y` at the villain, `r` is the duration in seconds |
 | `respawn` | `x`, `y` after a fall |
 
 Movement, for level design, measured by `node src/game/engine/check.js`: a hop is 13 high, 3.2 a second, 126 pixels a second. A jump is 83 high (33 on a tap) and 123 wide. Pushing averages 58 and pulling 53 pixels a second. Ledges of 64 and gaps of 96 are reachable, ledges of 96 and more need a crate. A pit with a floor is at most 64 deep, a gap that must not be jumped is 160 or wider. The numbers sit in `TUNING` in the engine.
 
 A body with `returns: true` goes back to where it started once it has rested for 2 seconds with its centre inside one of the level's `lost` rectangles, `lost: [{ x, y, w, h }]`. Resting means it stands on something, did not move and is not held. It waits as long as its start position is taken or the figure stands on it. The engine sends `return` with `id`, `x`, `y` at the start position. That keeps the stack puzzle solvable when the small crate ends up on the ground.
 
-The level's `intro` is `{ duration, villainPath: [{ t, x, y }], drainAt, drainDuration, cameraPath }`, an optional `outro` is `{ duration, villainPath }`. Bodies take an optional `mass` and `pushable`. The engine does not read `zones`, they are for the renderer.
+The level holds the world and the story as data: `width`, `height`, `spawn`, `solids`, `bodies`, `flowers`, `bucket`, `lost` and `beats`, a list of `{ id, at, until, script }` where the script names what the owl, the camera and the bubbles do. The texts of all bubbles live in the level.
 
-Keys: arrows or A and D, jump on Space, Up or W, grab on Shift or X.
+Characters are listed in `src/game/characters.js`: `{ id, name, ability, tuning }`. The engine applies `tuning` on top of its own numbers, the renderer draws the figure by `id`.
+
+Keys: arrows or A and D, jump on Space, Up or W, grab on Shift or X, creative mode on V. In the menu left, right and Enter.
 
 `tv.html?look` shows the art look test instead of the game, `tv.html?testlevel` runs the engine's small test level.
 
 | Module | Exports |
 |---|---|
-| `src/game/engine/index.js` | `createEngine({ level })` returning `{ state, update(dt, input) }`, `input` is `{ left, right, jump, grab }` |
-| `src/game/level/index.js` | `level` with `width`, `height`, `spawn`, `solids`, `bodies`, `pots`, `zones`, `intro` |
-| `src/game/art/index.js` | `createRenderer({ level })` returning `{ draw(ctx, state) }`, it keeps the paint mask itself and fills it from the `paint` and `pot` events |
-| `src/game/ui/index.js` | `drawHud(ctx, state)` |
+| `src/game/engine/index.js` | `createEngine({ level, character })` returning `{ state, update(dt, input) }` |
+| `src/game/level/index.js` | `level`, see below |
+| `src/game/art/index.js` | `createRenderer({ level })` returning `{ draw(ctx, state) }` and `drawCharacter(ctx, id, x, y, scale, mood)` for the menu |
+| `src/game/ui/index.js` | `drawHud(ctx, state)` with energy, bubbles, sign and palette, and `drawMenu(ctx, menu)` with `menu` as `{ characters, index, time }` |
 | `src/game/sound/index.js` | `createSound()` returning `{ handle(events), setMuted(muted) }` |
 
 Folders, one owner each:
