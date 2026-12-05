@@ -217,7 +217,8 @@ function createScene(level) {
     back,
   })
   const morning = level.color === 0 && !level.night
-  const grey = build(GREY_BACK, GREY_NEAR, GREY_PLAY, morning ? { ...GREY_BACK, sky: SKY_MORNING, greySky: GREY_BACK.ink } : GREY_BACK)
+  const dawn = c => mix(c, GREY_BACK.ink(c), 0.3)
+  const grey = build(GREY_BACK, GREY_NEAR, GREY_PLAY, morning ? { ...GREY_BACK, sky: SKY_MORNING, greySky: dawn } : GREY_BACK)
   const colour = build(COLOUR, COLOUR, COLOUR, morning ? { ...COLOUR, sky: SKY_MORNING } : COLOUR)
   const skyTone = morning ? SKY_MORNING.top : PAL.sky
   const front = layerCanvas(widthFor(DRIFT.front), VIEW_H, drawFrontLayer, COLOUR)
@@ -524,7 +525,7 @@ function createScene(level) {
       }
       ctx.restore()
     }
-    const skyTop = set === colour ? skyTone : set.back.ink(skyTone)
+    const skyTop = set === colour ? skyTone : morning ? dawn(skyTone) : set.back.ink(skyTone)
     ctx.fillStyle = css(after ? mix(skyTop, after.back.greySky ? after.back.greySky(after.back.sky.top) : after.back.sky.top, night) : skyTop)
     ctx.fillRect(-VIEW_W, -VIEW_H, VIEW_W * 3, VIEW_H * 3)
     if (after && set === colour) {
