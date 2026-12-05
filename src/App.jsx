@@ -15,6 +15,7 @@ import { unlockMedia } from './labs/media.js'
 import { unlockCRTSound } from './crtSound.js'
 import { Lockup } from './labs/brand.jsx'
 import { hideBoot, setBootProgress } from './boot.js'
+import GameFeed from './game/GameFeed.jsx'
 import './labs/labs.css'
 
 // Highlight posters: time for the camera to reach the posters (when it isn't there yet), then
@@ -224,7 +225,9 @@ export default function App() {
   // portal, and TVFeed in Room.jsx places the element on the screen in 3D.
   const feedEl = useMemo(() => document.createElement('div'), [])
   const feed =
-    channel === 'logo' ? (
+    channel === 'game' ? (
+      <GameFeed />
+    ) : channel === 'logo' ? (
       <div className="labs tv-labs">
         <Intro key={`${logoTheme}-${logoTake}`} theme={logoTheme} />
       </div>

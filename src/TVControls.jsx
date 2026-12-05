@@ -7,6 +7,7 @@ export const CHANNELS = {
   logo: 'Logo intro',
   show: 'News show',
   outro: 'Outro',
+  game: 'Game',
 }
 
 /**

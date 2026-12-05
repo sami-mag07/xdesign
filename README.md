@@ -45,6 +45,26 @@ Running the script without arguments puts the numbered placeholders back on `Pos
 
 The presenter's lines before and after the video are mp3 files in `public/voices/olive/`, mapped in `src/labs/olive-voice.json`.
 
+## The game on the TV
+
+The TV can run a game instead of the show. The game draws on a canvas of 640 by 486 pixels, the size of the tube.
+
+- `http://localhost:5173/tv.html` is the TV emulator: only the screen, with the same scanlines and glass as in the room, and a switch to turn the CRT look off. It reloads the game when a file under `src/game/` changes.
+- `http://localhost:5173/?channel=game` shows the same game on the TV in the room. With `?debug` the Game channel is key 5.
+
+The contract is one function in `src/game/index.js`: `mountGame(container)` puts the canvas into the container, starts the loop and returns `{ destroy }`. `SCREEN` holds the canvas size. The emulator and the room both call it and know nothing else about the game. Input is keyboard only, the screen in the room takes no pointer events.
+
+The character and the world are our own. Other games are a reference for pacing and mechanics, not a source for characters, art or levels.
+
+Folders, one owner each:
+
+| Folder | Owner | What goes in |
+|---|---|---|
+| `src/game/engine/` | engine | loop, input, physics, collisions, camera, level format |
+| `src/game/art/` | art | character, world, backgrounds, animation, everything that is drawn |
+| `src/game/level/`, `src/game/ui/`, `src/game/sound/` | level | the level layout and its puzzles, HUD, sound |
+| `src/game/index.js`, `tv.html`, `src/tv.js`, `src/App.jsx` | orchestrator | the contract, the emulator, the room |
+
 ## Where things are
 
 | File | What it does |
