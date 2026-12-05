@@ -108,8 +108,33 @@ function hintFor(state) {
   return null
 }
 
+let touch = false
+
+export function setTouch(on) {
+  touch = Boolean(on)
+}
+
+const TOUCH_WORDS = [
+  [/HOLD SPACE AND MOVE TO PAINT/i, 'PAINT WITH YOUR FINGER'],
+  [/HOLD SPACE TO DRAW/i, 'DRAW WITH YOUR FINGER'],
+  [/SPACE DROP/i, 'TAP AGAIN TO PUT IT DOWN'],
+  [/SPACE GRAB/i, 'TAP IT TO PICK IT UP'],
+  [/PRESS UP/i, 'TAP UP'],
+  [/PRESS V/i, 'TAP THE BRUSH'],
+  [/\bCLICK\b/i, 'TAP'],
+  [/\s*V( OR ESC)? = BACK/i, ''],
+  [/\s*V( OR ESC)? BACK/i, ''],
+]
+
+function forTouch(value) {
+  let out = value
+  for (const [pattern, words] of TOUCH_WORDS) out = out.replace(pattern, words)
+  return out.trim()
+}
+
 function drawHint(ctx, state) {
-  const value = hintFor(state)
+  const raw = hintFor(state)
+  const value = raw && touch ? forTouch(raw) : raw
   if (!value) return
   const pulse = 0.5 + 0.5 * Math.sin(state.time * 2.5)
   const lines = value.toUpperCase().split('\n')
@@ -124,6 +149,7 @@ function drawHint(ctx, state) {
 }
 
 function drawSign(ctx, state) {
+  if (touch) return
   if (state.mode === 'creative' || state.player?.visible === false) return
   if (state.bubble?.who === 'player') return
   if (!offersV(state)) return

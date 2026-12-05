@@ -80,7 +80,7 @@ function roundedScreen() {
 // `feedEl`, when given, is a DOM element with live HTML (the logo intro or the news show, rendered
 // into it by App through a portal) that is shown on the TV instead of the video.
 // `lit`: the names of the partner posters lit up right now.
-export default function Room({ videoSrc, feedEl, muted, tvOn, onToggleTV, lit = [] }) {
+export default function Room({ videoSrc, feedEl, muted, tvOn, onToggleTV, lit = [], feedInteractive = false }) {
   const { scene } = useGLTF(MODEL_URL)
   const gl = useThree((s) => s.gl)
   const [hoverTV, setHoverTV] = useState(false)
@@ -201,7 +201,7 @@ export default function Room({ videoSrc, feedEl, muted, tvOn, onToggleTV, lit = 
         onPointerMove={(e) => setHoverTV(isPower(e))}
         onPointerOut={() => setHoverTV(false)}
       />
-      {screen && feedEl && <TVFeed screen={screen} el={feedEl} muted={muted} on={tvOn} />}
+      {screen && feedEl && <TVFeed screen={screen} el={feedEl} muted={muted} on={tvOn} interactive={feedInteractive} />}
       {screen && !feedEl && videoSrc && (
         <TVVideo key={videoSrc} screen={screen} src={videoSrc} muted={muted} on={tvOn} />
       )}
@@ -465,6 +465,9 @@ const TV_GLOW_COLOR = new THREE.Color().setRGB(0.6, 0.8, 1.0, THREE.LinearSRGBCo
 
 // Width of the HTML page laid onto the screen, in CSS px. The page keeps the screen's aspect.
 const FEED_WIDTH = 640
+// The TV screen in room space, filled in once the model is placed. CameraRig frames its
+// 'screen' shot (the camera pushed in until the picture fills the window) from it.
+export const tvScreen = { center: null, width: 0, height: 0 }
 // The page's scene is drawn this many times larger than the room, with the camera moved out to
 // match, so the picture is the same. At room scale (metres) the page is under a CSS px wide and
 // scaled by ~0.001; iOS Safari projects such tiny transforms wrongly and the page drifts behind
@@ -477,7 +480,7 @@ const GLASS_OFF = new THREE.Color(0.03, 0.033, 0.037)
  * (a CSS 3D transform that follows the camera), so it stays ordinary interactive React DOM
  * instead of a texture. The CRT look (scanlines, power on/off, channel static) is CSS, see .tv-feed.
  */
-function TVFeed({ screen, el, muted, on }) {
+function TVFeed({ screen, el, muted, on, interactive }) {
   const { gl, camera, size } = useThree()
   const glow = useRef()
   const power = useRef(on ? 1 : 0)
@@ -489,7 +492,9 @@ function TVFeed({ screen, el, muted, on }) {
     const dims = box.getSize(new THREE.Vector3())
     const center = box.getCenter(new THREE.Vector3())
     // The screen faces +x: z is its width, y its height. Sit the page just in front of the glass.
-    return { position: [box.max.x + 0.004, center.y, center.z], width: dims.z, height: dims.y }
+    const position = [box.max.x + 0.004, center.y, center.z]
+    Object.assign(tvScreen, { center: position, width: dims.z, height: dims.y })
+    return { position, width: dims.z, height: dims.y }
   }, [screen])
 
   // A second, DOM-only scene holding the page, drawn over the WebGL canvas.
@@ -506,7 +511,6 @@ function TVFeed({ screen, el, muted, on }) {
     const { renderer, scene, page } = css
     el.style.width = `${FEED_WIDTH}px`
     el.style.height = `${Math.round((FEED_WIDTH * height) / width)}px`
-    el.style.pointerEvents = 'none'
     page.position.set(...position).multiplyScalar(CSS_SCALE)
     page.rotation.set(0, Math.PI / 2, 0)
     // CSS3D maps one CSS px to one world unit
@@ -521,6 +525,12 @@ function TVFeed({ screen, el, muted, on }) {
   }, [css, el, gl, position, width, height])
 
   useEffect(() => css.renderer.setSize(size.width, size.height), [css, size])
+
+  // The picture takes touches only while it is being played full screen (the iPad app); otherwise
+  // drags go through it to the room camera.
+  useEffect(() => {
+    el.style.pointerEvents = interactive ? 'auto' : 'none'
+  }, [el, interactive])
 
   useEffect(() => {
     el.className = `tv-feed ${on ? 'on' : 'off'}`

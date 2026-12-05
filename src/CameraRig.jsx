@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { useThree } from '@react-three/fiber'
 import { CameraControls } from '@react-three/drei'
+import { tvScreen } from './Room.jsx'
 
 // Room centre in three.js space (Blender Z-up, exported as Y-up: x, z, -y).
 const ROOM_CENTER = [2, 1.1, -2]
@@ -46,6 +47,24 @@ export const SHOTS = {
   // the corner with the five placeholder posters;
   // used by Highlight posters, so it has no button of its own
   partners: { label: 'Partners', position: [3.3, 1.65, -0.55], target: [0.75, 1.65, -3.55], smoothTime: 0.9, hidden: true },
+  // the iPad app: from the seat the camera pushes into the TV until the picture fills the window
+  // (framed by screenPose), and holds still there while the game is played by touch
+  screen: { label: 'Screen', smoothTime: 0.75, hidden: true, fitted: true },
+}
+
+// Room the picture leaves at the window's edges, as a share of its height and width: the on-screen
+// buttons sit in the corners beside it.
+const SCREEN_FILL_H = 0.84
+const SCREEN_FILL_W = 0.78
+
+function screenPose(camera, size) {
+  const { center, width, height } = tvScreen
+  if (!center) return null
+  const halfTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+  const aspect = size.width / size.height
+  const dist = Math.max(height / (SCREEN_FILL_H * 2 * halfTan), width / (SCREEN_FILL_W * 2 * halfTan * aspect))
+  // the screen faces +x, so the camera looks straight at it along -x
+  return { position: [center[0] + dist, center[1], center[2]], target: center }
 }
 
 function overviewPose(camera, size) {
@@ -61,7 +80,8 @@ export default function CameraRig({ shot, onTvChange }) {
   const { camera, size } = useThree()
   const run = useRef(0) // bumps on every new shot so stale moves don't fire their TV switch
 
-  const pose = (name) => (SHOTS[name].position ? SHOTS[name] : overviewPose(camera, size))
+  const pose = (name) =>
+    SHOTS[name].position ? SHOTS[name] : (name === 'screen' && screenPose(camera, size)) || overviewPose(camera, size)
 
   // before the shot effects, which frame the overview with this field of view
   useEffect(() => {
@@ -92,8 +112,8 @@ export default function CameraRig({ shot, onTvChange }) {
 
   // Keep the overview framed when the window is resized.
   useEffect(() => {
-    if (shot !== 'overview') return
-    const { position, target } = overviewPose(camera, size)
+    if (shot !== 'overview' && shot !== 'screen') return
+    const { position, target } = pose(shot)
     controls.current?.setLookAt(...position, ...target, false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size.width, size.height])
@@ -108,7 +128,10 @@ export default function CameraRig({ shot, onTvChange }) {
       makeDefault
       minDistance={0.3}
       maxDistance={30}
-      maxPolarAngle={Math.PI / 2.1}
+      // the screen shot looks level at the TV, below the usual limit; dragging is off there anyway
+      maxPolarAngle={shot === 'screen' ? Math.PI : Math.PI / 2.1}
+      // while the game is played on the screen, touches belong to the game, not the camera
+      enabled={shot !== 'screen'}
     />
   )
 }

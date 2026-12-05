@@ -67,10 +67,13 @@ export function mountGame(container, options = {}) {
   const ctx = canvas.getContext('2d')
 
   const params = new URLSearchParams(window.location.search)
+  const touch = Boolean(options.touch)
+  uiModule?.setTouch?.(touch)
   const lookOnly = params.has('look') && lookModule?.drawLookTest
   const all = options.levels ?? (params.has('testlevel') || !levelModule?.levels ? [testLevel] : levelModule.levels)
-  const first = Math.min(all.length, Math.max(1, Number(params.get('level')) || 1)) - 1
-  const levels = options.levels ? all : all.slice(first)
+  const asked = options.startLevel != null ? options.startLevel + 1 : Number(params.get('level')) || 1
+  const first = Math.min(all.length, Math.max(1, asked)) - 1
+  const levels = all.slice(first)
   const level = levels[0]
   const renderer = artModule?.createRenderer?.({ level, levels })
   const menu = { characters, index: 0, time: 0 }
@@ -102,13 +105,31 @@ export function mountGame(container, options = {}) {
     return { x: ((e.clientX - box.left) / box.width) * SCREEN.width, y: ((e.clientY - box.top) / box.height) * SCREEN.height }
   }
   const move = (e) => (pointer = { ...point(e), down: pointer?.down ?? false })
-  const press = (e) => (pointer = { ...point(e), down: true })
+  const pressAt = (at) => {
+    pointer = { ...at, down: true }
+    heard = true
+    sound?.setMuted(false)
+    if (!touch || engine) return
+    const n = characters.length
+    if (at.x < SCREEN.width / 3) menu.index = (menu.index + n - 1) % n
+    else if (at.x > (SCREEN.width * 2) / 3) menu.index = (menu.index + 1) % n
+    else start()
+  }
+  const press = (e) => pressAt(point(e))
   const release = () => pointer && (pointer = { ...pointer, down: false })
   const leave = () => (pointer = null)
   canvas.addEventListener('pointermove', move)
   canvas.addEventListener('pointerdown', press)
   canvas.addEventListener('pointerup', release)
   canvas.addEventListener('pointerleave', leave)
+  canvas.addEventListener('pointercancel', release)
+  if (touch) Object.assign(canvas.style, { touchAction: 'none', userSelect: 'none', webkitUserSelect: 'none' })
+  const away = () => {
+    if (document.visibilityState !== 'hidden') return
+    held.clear()
+    release()
+  }
+  document.addEventListener('visibilitychange', away)
   const sound = soundModule?.createSound?.()
 
   const held = new Set()
@@ -169,8 +190,33 @@ export function mountGame(container, options = {}) {
   frame = requestAnimationFrame(tick)
 
   return {
+    press(code, on = true) {
+      if (on) down({ code, repeat: false, preventDefault() {} })
+      else up({ code })
+    },
+    pointer(kind, fx, fy) {
+      const at = { x: fx * SCREEN.width, y: fy * SCREEN.height }
+      if (kind === 'down') pressAt(at)
+      else if (kind === 'move') pointer = { ...at, down: pointer?.down ?? false }
+      else if (kind === 'up') release()
+      else leave()
+    },
+    view() {
+      if (!engine) return { menu: true }
+      const { state } = engine
+      return {
+        menu: false,
+        mode: state.mode,
+        locked: Boolean(state.locked) || state.player?.visible === false,
+        finished: Boolean(state.finished),
+        palette: state.palette?.visible ? state.palette : null,
+        canPaint: Boolean(state.palette?.visible) && !state.locked,
+        powerReady: false,
+      }
+    },
     destroy() {
       cancelAnimationFrame(frame)
+      document.removeEventListener('visibilitychange', away)
       voice?.pause()
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
