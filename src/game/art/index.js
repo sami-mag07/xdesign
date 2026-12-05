@@ -274,6 +274,8 @@ function createScene(level) {
   let enterFrom = null
   let owlDoneAt = null
   let owlPop = null
+  let danceAt = null
+  let pullUntil = -1
   let doorOpen = 0
   let lastProgress = 0
   let burstJob = null
@@ -331,6 +333,18 @@ function createScene(level) {
       enterFrom = { x: state.player.x + state.player.w / 2, y: state.player.y + state.player.h }
     } else if (event.type === 'owlPainted') {
       owlDoneAt = state.time
+    } else if (event.type === 'pop') {
+      owlPop = state.time
+      if (owlDoneAt === null) owlDoneAt = state.time
+      dust(event.x, event.y, 3)
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2
+        puffs.push({ x: event.x, y: event.y, vx: Math.cos(a) * (90 + noise() * 60), vy: Math.sin(a) * (90 + noise() * 60), life: 0, max: 0.5, r: 4 + noise() * 3, tone: FLOWER_TONES[i % 5] })
+      }
+    } else if (event.type === 'dance') {
+      danceAt = { x: event.x, y: event.y }
+    } else if (event.type === 'pull') {
+      pullUntil = state.time + 1.2
     } else if (event.type === 'return' || event.type === 'crane' || event.type === 'cloud' || event.type === 'drawn') {
       if (event.id) pops.set(event.id, state.time)
       if (event.type === 'crane') for (const b of state.bodies ?? []) if (b.kind === 'crane') pops.set(b.id, state.time)
@@ -363,6 +377,12 @@ function createScene(level) {
       }
     }
 
+    if (bird && state.time < pullUntil) {
+      const p = state.player
+      const fx = p.x + p.w / 2
+      const fy = p.y + p.h * 0.4
+      puffs.push({ x: fx + (noise() - 0.5) * 30, y: fy + (noise() - 0.5) * 30, vx: 0, vy: 0, life: 0, max: 0.55, r: 2.5 + noise() * 2, tone: PAL.cream, pull: bird })
+    }
     if (bird?.vacuum && noise() < 0.5) {
       const a = noise() * Math.PI * 2
       const d = 70 + noise() * 190
@@ -843,9 +863,9 @@ function createScene(level) {
       else if (b.kind === 'cloud' && !b.held) drawBody(ctx, bright, b)
     }
     if (state.bucket?.visible) bucket(ctx, COLOUR, state.bucket.x, state.bucket.y, state.time)
-    if (flooded && state.bucket) {
-      const base = state.bucket.y + 32
-      for (const [kind, dx] of ANIMALS) animal(ctx, kind, state.bucket.x + 16 + dx, base, state.time)
+    if (danceAt || (flooded && state.bucket?.visible)) {
+      const at = danceAt ?? { x: state.bucket.x + 16, y: state.bucket.y + 32 }
+      for (const [kind, dx] of ANIMALS) animal(ctx, kind, at.x + dx, at.y, state.time)
     }
 
     const floorY = player.onGround ? feet : groundBelow(state, px, feet)

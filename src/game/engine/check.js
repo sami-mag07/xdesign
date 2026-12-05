@@ -1816,6 +1816,7 @@ function restChecks() {
   d.tap('V')
   d.scribble(1290, 150, 150, 4)
   d.until((s) => s.beat === 'owl', '', 12)
+  d.until((s) => s.bodies.find((b) => b.kind === 'crane')?.done, '', 8)
   const second = d.body('b')
   check('crane rest: a rest spot on the drawing step wins, the level spot is the fallback, the crane works twice', near(first.x + first.w / 2, 748, 1) && near(second.x + second.w / 2, 148, 1) && d.body('a').x === first.x && d.count('crane') === 2 && d.state.bodies.filter((b) => b.kind === 'crane').length === 1, `first pile ${fmt(first.x + first.w / 2)}, second ${fmt(second.x + second.w / 2)}`)
   d.at(396, FLOOR - 44, false, 30)

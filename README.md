@@ -166,6 +166,8 @@ Drawing things into the world: a script step `drawing { x, y, w, h, becomes: 'cl
 
 The crane builds itself from the drawing over 1.4 seconds (`crane.build`), lowers the hook, carries the planks along an arc and lays them down as a pile at `level.plankRest`. Planks and crane stay as scenery with `background: true` and `done: true`.
 
+The cursor carries `kind`: `grip` while holding, `hand` over something movable, `brush` over something to paint or inside a drawing area, otherwise `pointer`. A drawing step for the crane can name `rest { x, y }` for its pile, and a crane only takes planks within 240 pixels of its drawing area, so two crane spots keep their own logs.
+
 A level can hold `buds: [{ id, x, y, branch: { x, y, w } }]`. A bud is painted like a flower, then its branch grows out and becomes a one-way platform. In an entry with `done { paintOwl: true }` the owl itself is painted, three strokes, with `owl.progress` and `owl.painted`.
 
 More level fields: `palette`, `night { from, to }`, `door { x, y, w, h }`, `perch`, solids with `oneWay: true`. More script steps: `next`, `visible`, `hint`, `creative` as true, false or `{ zoom }`, `rise { for }`, `burst { x, y }`, and `done` also takes `{ enter: true }` and `{ gift: true }`. More events: `color`, `stroke`, `enter`, `level`, `gift`, `rise`, `burst`.

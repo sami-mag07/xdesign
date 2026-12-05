@@ -14,7 +14,7 @@ const LOGS = 86
 const DOOR = cell(108, 10, 2, 2)
 const HUT_ZONE = 104 * G
 const CLOUD_HINT = 57 * G
-const CRANE_BOX = (cx) => ({ x: cx * G - 200, y: FLOOR - 220, w: 200, h: 220 })
+const CRANE_BOX = (cx) => ({ x: cx * G - 200, y: FLOOR - 220, w: 200, h: 220, rest: { x: (cx + 4) * G, y: FLOOR } })
 const CLOUD_BOX = { x: (GAP.from - 1) * G, y: 5 * G, w: (GAP.to - GAP.from + 2) * G, h: 8 * G, becomes: 'cloud', max: 3 }
 const STEP_BOX = { x: (WALL.from - 6) * G, y: 5 * G, w: 6 * G, h: 7 * G, becomes: 'cloud', max: 3 }
 
