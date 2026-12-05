@@ -38,7 +38,11 @@ function analyse(level) {
   if (offGrid.length) problems.push(`${offGrid.length} rectangles are off the 32 grid`)
   const columns = skyline(level)
   const clouds = level.bodies.filter((b) => b.kind === 'cloud' && b.movable)
-  const cloudSpan = clouds.reduce((n, c) => n + c.w, 0)
+  // levels with the operated crane: planks and blocks are building material too (bridges, stairs)
+  const operated = level.beats.some((b) => b.script?.some((step) => step.drawing?.crane === 'operate'))
+  const material = operated ? level.bodies.filter((b) => b.kind === 'plank' || b.kind === 'crate') : []
+  const cloudSpan = clouds.reduce((n, c) => n + c.w, 0) + material.reduce((n, b) => n + Math.max(b.w, b.h), 0)
+  const stackable = material.filter((b) => b.kind === 'crate').reduce((n, b) => n + b.h, 0)
   const start = Math.floor(level.spawn.x / G)
   const end = level.door ? Math.floor(level.door.x / G) : columns.length - 1
   let widest = 0
@@ -54,15 +58,18 @@ function analyse(level) {
       break
     }
     if (gap === 0) {
-      if (here - there > REACH.ledge) problems.push(`ledge of ${here - there} at x ${j * G} is too high`)
+      if (here - there > REACH.ledge) {
+        if (operated && stackable + REACH.ledge >= here - there) notes.push(`wall of ${here - there} at x ${j * G}, climbed on stairs built from ${stackable} of blocks`)
+        else problems.push(`ledge of ${here - there} at x ${j * G} is too high`)
+      }
     } else if (gap <= REACH.gap) {
       if (here - there > 0) problems.push(`gap of ${gap} at x ${(i + 1) * G} lands on higher ground`)
-    } else if (gap < REACH.cloudGap) {
+    } else if (gap < REACH.cloudGap && !operated) {
       problems.push(`gap of ${gap} at x ${(i + 1) * G} is neither a jump nor a cloud gap`)
     } else {
       widest = Math.max(widest, gap)
       if (cloudSpan + 2 * TUNING.playerWidth < gap) problems.push(`gap of ${gap} at x ${(i + 1) * G} is wider than the clouds can bridge`)
-      else notes.push(`cloud gap of ${gap} at x ${(i + 1) * G}, ${clouds.length} clouds of ${cloudSpan} in total`)
+      else notes.push(`gap of ${gap} at x ${(i + 1) * G}, bridged with ${clouds.length} clouds and ${material.length} crane pieces (${cloudSpan} in total)`)
     }
     i = j
   }
@@ -105,7 +112,7 @@ function createBot(level) {
   let lastJump = false
   let leaping = false
   let sweep = 1
-  const ground = (s) => [...level.solids, ...s.bodies.filter((b) => b.kind === 'cloud' && !b.held)]
+  const ground = (s) => [...level.solids, ...s.bodies.filter((b) => (b.kind === 'cloud' || b.kind === 'plank' || b.kind === 'crate') && !b.held)]
   const tap = (key) => (s, t) => (t % 0.4 < 0.03 ? key : '')
 
   const steer = (s, tx, ty, tol = 3) => {
@@ -121,7 +128,7 @@ function createBot(level) {
     const things = ground(s)
     const below = things.some((o) => o.x <= probeX && o.x + o.w >= probeX && o.y >= feet - 1)
     const ahead = { x: p.x + p.w, y: p.y, w: 20, h: p.h - 7 }
-    const wall = level.solids.some((o) => !o.oneWay && overlap(ahead, o))
+    const wall = [...level.solids, ...s.bodies.filter((b) => (b.kind === 'plank' || b.kind === 'crate') && !b.held)].some((o) => !o.oneWay && overlap(ahead, o))
     const want = (p.onGround || (p.vy > -230 && p.vy < 120)) && (wall || !below)
     if (p.vy >= 0) leaping = false
     const start = want && !lastJump && !leaping
@@ -149,11 +156,38 @@ function createBot(level) {
     until: (s) => s.flowers.find((o) => o.id === id).painted,
   })
 
+  // with a guide the bot traces it: it moves the pen from one uncovered outline point to the next
+  let target = null
+  const trace = (s) => {
+    const d = s.drawing
+    const at = (i) => ({ x: d.x + d.samples[i][0] * d.w, y: d.y + d.samples[i][1] * d.h })
+    if (target === null || d.covered[target]) {
+      let best = null
+      let bestDist = Infinity
+      d.samples.forEach((_, i) => {
+        if (d.covered[i]) return
+        const p = at(i)
+        const dist = Math.hypot(p.x - s.cursor.x, p.y - s.cursor.y)
+        if (dist < bestDist) {
+          best = i
+          bestDist = dist
+        }
+      })
+      target = best
+    }
+    if (target === null) return ''
+    const p = at(target)
+    const far = Math.hypot(p.x - s.cursor.x, p.y - s.cursor.y) > 40
+    const inArea = s.cursor.x >= d.x && s.cursor.x <= d.x + d.w && s.cursor.y >= d.y && s.cursor.y <= d.y + d.h
+    return `${far || !inArea ? '' : 'A'}${steer(s, p.x, p.y, 2)}`
+  }
+
   const scribble = (done, timeout = 20) => ({
     name: 'draw in the drawing area',
     timeout,
     keys: (s, t) => {
       const d = s.drawing
+      if (d.guide && d.samples?.length) return trace(s)
       const cx = d.x + d.w / 2
       const cy = d.y + d.h / 2
       if (Math.abs(s.cursor.y - cy) > 40 || Math.abs(s.cursor.x - cx) > d.w / 2 - 20) return steer(s, cx, cy, 10)
@@ -296,7 +330,80 @@ function planOwlsTree(level, bot) {
   ]
 }
 
-const PLANS = { 'grey-forest': planGreyForest, 'owls-tree': planOwlsTree }
+// The owl's tests (levels 3 to 5): the bot builds what a player would, with the operated crane.
+const lift = (bot, id, x, y) => [
+  ...bot.moveCloud(id, x, y),
+  { name: `let ${id} settle`, timeout: 1.2, keys: () => '', until: (s, t) => t > 1 },
+]
+const toX = (bot, x) => ({ name: `walk to x ${x}`, timeout: 30, keys: (s) => bot.walk(s), until: (s) => s.player.onGround && s.player.x + s.player.w / 2 >= x })
+const craneDrawn = (bot) => bot.scribble((s) => s.bodies.some((b) => b.kind === 'crane'), 30)
+const waitCrane = { name: 'wait for the crane to park', timeout: 5, keys: () => '', until: (s, t) => t > 0.8 }
+const leaveLevel = { name: 'leave the level', timeout: 30, keys: () => '', until: (s) => s.finished || s.beat === 'done' }
+const walkOn = (bot) => ({ name: 'walk on to the end', timeout: 60, keys: (s) => bot.walk(s), until: (s) => s.finished || s.beat === 'done' || s.locked })
+
+function planBrokenBridge(level, bot) {
+  const FLOOR = 12 * G
+  return [
+    { name: 'watch the owl', timeout: 15, keys: () => '', until: (s) => s.beat === 'river' && !s.locked },
+    toX(bot, 16 * G),
+    bot.openCreative,
+    craneDrawn(bot),
+    waitCrane,
+    // a staircase out over the river: each plank rests on the bank or the one before it
+    ...lift(bot, 'beamA', 33 * G, FLOOR - 2 * G),
+    ...lift(bot, 'beamB', 36 * G, FLOOR - 3 * G),
+    ...lift(bot, 'beamC', 39 * G, FLOOR - 4 * G),
+    bot.closeCreative,
+    walkOn(bot),
+    leaveLevel,
+  ]
+}
+
+function planTallWall(level, bot) {
+  const FLOOR = 12 * G
+  return [
+    { name: 'watch the owl', timeout: 15, keys: () => '', until: (s) => s.beat === 'climb' && !s.locked },
+    toX(bot, 9 * G),
+    bot.openCreative,
+    craneDrawn(bot),
+    waitCrane,
+    // stairs against the wall: two blocks stacked at the wall, one in front
+    ...lift(bot, 'blockA', 30 * G, FLOOR - 3 * G),
+    ...lift(bot, 'blockB', 30 * G, FLOOR - 5 * G),
+    ...lift(bot, 'blockC', 28 * G, FLOOR - 3 * G),
+    // the long plank across the pit on top of the wall
+    ...lift(bot, 'longPlank', 43 * G, 5 * G),
+    bot.closeCreative,
+    walkOn(bot),
+    leaveLevel,
+  ]
+}
+
+function planOwlsStorm(level, bot) {
+  const FLOOR = 12 * G
+  return [
+    { name: 'watch the owl', timeout: 15, keys: () => '', until: (s) => s.beat === 'energy' && !s.locked },
+    bot.openCreative,
+    ...level.flowers.map((f) => bot.paint(f.id)),
+    { name: 'wait for the crane beat', timeout: 10, keys: () => '', until: (s) => s.beat === 'crane' },
+    bot.closeCreative,
+    toX(bot, 20 * G),
+    bot.openCreative,
+    craneDrawn(bot),
+    waitCrane,
+    // the plank rests on the near bank, the cloud floats level with it, a short hop to the far bank
+    ...lift(bot, 'plankA', 39 * G, FLOOR - 2 * G),
+    ...bot.moveCloud('cloudA', 43 * G, FLOOR - G),
+    ...lift(bot, 'blockA', 66 * G, FLOOR - 3 * G),
+    ...lift(bot, 'blockB', 66 * G, FLOOR - 5 * G),
+    ...lift(bot, 'blockC', 64 * G, FLOOR - 3 * G),
+    bot.closeCreative,
+    walkOn(bot),
+    leaveLevel,
+  ]
+}
+
+const PLANS = { 'grey-forest': planGreyForest, 'owls-tree': planOwlsTree, 'broken-bridge': planBrokenBridge, 'tall-wall': planTallWall, 'owls-storm': planOwlsStorm }
 
 function play(index, character, options = {}) {
   const level = levels[index]
@@ -324,6 +431,7 @@ function play(index, character, options = {}) {
     if (phaseTime > step.timeout) {
       const p = state.player
       failure = `stuck in "${step.name}" at ${fmt(clock)} s, beat ${state.beat}, figure at ${fmt(p.x, 0)},${fmt(p.y, 0)}, cursor at ${fmt(state.cursor.x, 0)},${fmt(state.cursor.y, 0)}`
+      if (state.drawing?.guide) failure += `, ${state.drawing.guide} drawn ${fmt((state.drawing.coverage ?? 0) * 100, 0)}%, area ${fmt(state.drawing.x, 0)},${fmt(state.drawing.y, 0)} ${fmt(state.drawing.w, 0)}x${fmt(state.drawing.h, 0)}, mode ${state.mode}`
       break
     }
     engine.update(DT, toInput(step.keys(state, phaseTime)))

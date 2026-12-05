@@ -11,7 +11,7 @@ const DOOR = cell(3, 38, 2, 2)
 const OWL = { x: 32 * G, y: TOP - 72 }
 const BUCKET = { x: 32.5 * G, y: TOP - G }
 const GATE = 31 * G
-const EASEL = { x: 24 * G, y: TOP - 6 * G, w: 6 * G, h: 4 * G }
+const EASEL = { x: 24 * G, y: TOP - 6 * G, w: 6 * G, h: 4 * G, guide: 'flower' }
 
 export const owlsTree = {
   id: 'owls-tree',

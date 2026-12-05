@@ -43,7 +43,8 @@ export function drawNearLayer(ctx, th, width, height, r) {
   }
 }
 
-export function drawFrontLayer(ctx, th, width, height, r) {
+// ferns and grass along the bottom; stands on the ground
+export function drawFrontGround(ctx, th, width, height, r) {
   let i = 0
   for (let x = 30; x < width; x += 250 + r() * 240, i++) {
     if (i % 3 === 0) {
@@ -55,5 +56,9 @@ export function drawFrontLayer(ctx, th, width, height, r) {
       fern(ctx, x, height + 8, 92, 0.24)
     }
   }
-  for (let x = -20 + r() * 200; x < width; x += 700 + r() * 500) leafBranch(ctx, x, -6, 210, 0.28)
+}
+
+// leafy branches hanging into the frame from above
+export function drawFrontTop(ctx, th, width, height, r) {
+  for (let x = -20 + r() * 200; x < width; x += 700 + r() * 500) leafBranch(ctx, x, -26, 190, 1.08 + (r() - 0.5) * 0.2)
 }

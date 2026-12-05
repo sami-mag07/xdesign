@@ -190,6 +190,59 @@ function hash(a, b) {
 const strataA = (x, y) => y + 34 + 8 * Math.sin(x / 61) + 4 * Math.sin(x / 23 + 1)
 const strataB = (x, y) => y + 57 + 7 * Math.sin(x / 83 + 2) + 4 * Math.sin(x / 31)
 
+// Tall ground (cliffs and walls) goes on below the top two layers: more rock layers, each a little
+// darker, with stones sunk in them and roots hanging down the face, and the sides of the cliff
+// shaded, so a wall reads as a cliff of earth and rock instead of one flat block.
+function deepRock(ctx, th, x, y, w, h) {
+  const low = th.ink(TONE.earthLow)
+  const stone = th.ink(TONE.stone)
+  const layers = Math.floor((h - 120) / 74)
+  for (let k = 0; k < layers; k++) {
+    const depth = y + 120 + k * 74
+    const tone = mix(low, PAL.ink, 0.2 + k * 0.09)
+    ctx.fillStyle = css(tone)
+    ctx.beginPath()
+    ctx.moveTo(x - 6, y + h + 2)
+    for (let px = x - 6; px <= x + w + 6; px += 8) ctx.lineTo(px, depth + 6 * Math.sin(px / 53 + k * 1.7) + 4 * Math.sin(px / 19 + k))
+    ctx.lineTo(x + w + 6, y + h + 2)
+    ctx.closePath()
+    ctx.fill()
+    // stones along the layer line
+    for (let i = Math.floor(x / 70); i * 70 < x + w; i++) {
+      const key = hash(i, 31 + k) >>> 0
+      if (key % 3 === 0) continue
+      const cx = i * 70 + 10 + ((key >>> 5) % 50)
+      const cy = depth + 18 + ((key >>> 11) % 30)
+      const size = 5 + ((key >>> 15) % 7)
+      if (cx < x + 8 || cx > x + w - 8 || cy > y + h - 8) continue
+      fill(ctx, poly(turn([[cx - size, cy - size * 0.7], [cx + size * 0.8, cy - size * 0.8], [cx + size, cy + size * 0.6], [cx - size * 0.7, cy + size * 0.7]], cx, cy, ((key >>> 18) % 10) * 0.1 - 0.5), size * 0.45), mix(stone, PAL.ink, 0.15 + k * 0.06))
+    }
+  }
+  // the cliff's sides fall into shade
+  for (const [sx, dir] of [[x, 1], [x + w, -1]]) {
+    const g = ctx.createLinearGradient(sx, 0, sx + dir * 14, 0)
+    g.addColorStop(0, css(PAL.ink, 0.32))
+    g.addColorStop(1, css(PAL.ink, 0))
+    ctx.fillStyle = g
+    ctx.fillRect(dir > 0 ? sx : sx - 14, y + 14, 14, h)
+  }
+  // roots hanging down the face from the grass
+  ctx.strokeStyle = css(mix(low, PAL.ink, 0.35))
+  ctx.lineCap = 'round'
+  for (let i = Math.floor(x / 110); i * 110 < x + w; i++) {
+    const key = hash(i, 53) >>> 0
+    if (key % 2) continue
+    const rx = i * 110 + 20 + ((key >>> 4) % 70)
+    if (rx < x + 10 || rx > x + w - 10) continue
+    const len = 40 + ((key >>> 9) % 50)
+    ctx.lineWidth = 2.4
+    ctx.beginPath()
+    ctx.moveTo(rx, y + 22)
+    ctx.bezierCurveTo(rx + 8, y + 22 + len * 0.35, rx - 6, y + 22 + len * 0.7, rx + 3, y + 22 + len)
+    ctx.stroke()
+  }
+}
+
 export function ground(ctx, th, x, y, w, h) {
   const top = th.ink(TONE.earth)
   const mid = th.ink(TONE.earthMid)
@@ -235,6 +288,7 @@ export function ground(ctx, th, x, y, w, h) {
     const turnBy = ((key >> 20) % 10) * 0.1 - 0.5
     fill(ctx, poly(turn([[cx - size, cy - size * squat], [cx + size * 0.7, cy - size * squat], [cx + size, cy + size * squat], [cx - size * 0.8, cy + size * squat]], cx, cy, turnBy), size * 0.5), cy < strataB(cx, y) ? stone : mid)
   }
+  if (h > 150) deepRock(ctx, th, x, y, w, h)
   ctx.restore()
 }
 
@@ -294,11 +348,127 @@ export function pawnShadow(ctx, x, y, lift = 0, alpha = 0.26, long = 1) {
   ctx.fill()
 }
 
+// Short-lived faces the renderer puts on the figure as things happen (see reactions in index.js):
+// all drawn in the same 1.5 px ink lines around the eye line at y 0, eyes at x ±3.5.
+const eyeDots = (ctx, rx, ry, dy = 0) => {
+  ctx.beginPath()
+  ctx.ellipse(-3.5, dy, rx, ry, 0, 0, Math.PI * 2)
+  ctx.ellipse(3.5, dy, rx, ry, 0, 0, Math.PI * 2)
+  ctx.fill()
+}
+const REACTIONS = {
+  // falling into a gap: wide eyes with a glint, brows up, a small round "oh"
+  scared(ctx) {
+    ctx.beginPath()
+    ctx.arc(-3.6, 0, 2.6, 0, Math.PI * 2)
+    ctx.moveTo(6.2, 0)
+    ctx.arc(3.6, 0, 2.6, 0, Math.PI * 2)
+    ctx.stroke()
+    eyeDots(ctx, 1, 1.2, 0.4)
+    ctx.beginPath()
+    ctx.moveTo(-6, -4.6)
+    ctx.quadraticCurveTo(-3.6, -6.2, -1.4, -4.8)
+    ctx.moveTo(6, -4.6)
+    ctx.quadraticCurveTo(3.6, -6.2, 1.4, -4.8)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.ellipse(0, 6, 1.6, 2, 0, 0, Math.PI * 2)
+    ctx.fill()
+  },
+  // a hard landing: squeezed > < eyes and a wobbly mouth
+  oof(ctx) {
+    ctx.beginPath()
+    ctx.moveTo(-5.6, -1.6)
+    ctx.lineTo(-2.4, 0)
+    ctx.lineTo(-5.6, 1.6)
+    ctx.moveTo(5.6, -1.6)
+    ctx.lineTo(2.4, 0)
+    ctx.lineTo(5.6, 1.6)
+    ctx.moveTo(-2.6, 5.4)
+    ctx.quadraticCurveTo(-1.3, 4.2, 0, 5.4)
+    ctx.quadraticCurveTo(1.3, 6.6, 2.6, 5.4)
+    ctx.stroke()
+  },
+  // pushing: eyes squeezed into lines, teeth gritted
+  strain(ctx) {
+    ctx.beginPath()
+    ctx.moveTo(-5.6, -0.4)
+    ctx.lineTo(-1.8, 0.6)
+    ctx.moveTo(5.6, -0.4)
+    ctx.lineTo(1.8, 0.6)
+    ctx.stroke()
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)'
+    ctx.beginPath()
+    ctx.roundRect(-3, 4, 6, 3, 1)
+    ctx.fill()
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(0, 4)
+    ctx.lineTo(0, 7)
+    ctx.stroke()
+  },
+  // after a fall: spiral eyes and a crooked mouth
+  dizzy(ctx) {
+    ctx.lineWidth = 1.1
+    for (const cx of [-3.6, 3.6]) {
+      ctx.beginPath()
+      for (let a = 0; a < Math.PI * 3.4; a += 0.25) {
+        const r = 0.2 + a * 0.26
+        const x = cx + Math.cos(a) * r
+        const y = Math.sin(a) * r
+        if (a === 0) ctx.moveTo(x, y)
+        else ctx.lineTo(x, y)
+      }
+      ctx.stroke()
+    }
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.moveTo(-2.6, 6)
+    ctx.quadraticCurveTo(-0.8, 4.4, 0.6, 5.8)
+    ctx.quadraticCurveTo(1.6, 6.8, 2.8, 5.2)
+    ctx.stroke()
+  },
+  // taking off: eyes up, a big open grin
+  excited(ctx) {
+    eyeDots(ctx, 1.8, 2.4, -0.6)
+    ctx.beginPath()
+    ctx.moveTo(-3, 4)
+    ctx.quadraticCurveTo(0, 4.6, 3, 4)
+    ctx.quadraticCurveTo(2.4, 8.2, 0, 8.2)
+    ctx.quadraticCurveTo(-2.4, 8.2, -3, 4)
+    ctx.fill()
+  },
+  // a flower painted back: closed happy eyes, rosy cheeks, a wide open smile
+  delight(ctx) {
+    ctx.beginPath()
+    ctx.arc(-3.6, 0.8, 2.2, Math.PI, Math.PI * 2)
+    ctx.moveTo(5.8, 0.8)
+    ctx.arc(3.6, 0.8, 2.2, 0, Math.PI, true)
+    ctx.stroke()
+    ctx.fillStyle = 'rgba(238, 90, 69, 0.45)'
+    ctx.beginPath()
+    ctx.ellipse(-6.4, 3.4, 2, 1.2, 0, 0, Math.PI * 2)
+    ctx.ellipse(6.4, 3.4, 2, 1.2, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = css(PAL.ink)
+    ctx.beginPath()
+    ctx.moveTo(-3.4, 3.8)
+    ctx.quadraticCurveTo(0, 4.6, 3.4, 3.8)
+    ctx.quadraticCurveTo(2.6, 8, 0, 8)
+    ctx.quadraticCurveTo(-2.6, 8, -3.4, 3.8)
+    ctx.fill()
+  },
+}
+
 export function faceMarks(ctx, mood, blink, mouth = false) {
   ctx.fillStyle = css(PAL.ink)
   ctx.strokeStyle = css(PAL.ink)
   ctx.lineWidth = 1.5
   ctx.lineCap = 'round'
+  if (REACTIONS[mood]) {
+    REACTIONS[mood](ctx)
+    return
+  }
   if (mood === 'happy') {
     ctx.beginPath()
     ctx.arc(-3.6, 0.6, 2.2, Math.PI, Math.PI * 2)

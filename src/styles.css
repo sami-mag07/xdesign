@@ -724,7 +724,9 @@ button {
 /* ---------- live HTML on the CRT (TVFeed in Room.jsx) ---------- */
 .tv-feed {
   position: relative;
+  /* clip, not hidden: a hidden box can still be scrolled by focus, which shifts the picture */
   overflow: hidden;
+  overflow: clip;
   background: #08090b;
   /* the tube face is slightly rounded */
   border-radius: 7% / 9%;

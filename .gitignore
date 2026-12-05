@@ -7,3 +7,7 @@ dist/
 !.env.example
 __pycache__/
 .shots/
+node_modules
+.capture/
+ios/build/
+ios/Imaginate/web/

@@ -16,6 +16,7 @@ import { unlockCRTSound } from './crtSound.js'
 import { Lockup } from './labs/brand.jsx'
 import { hideBoot, setBootProgress } from './boot.js'
 import GameFeed from './game/GameFeed.jsx'
+import ScreenControls from './game/ScreenControls.jsx'
 import './labs/labs.css'
 
 // Highlight posters: time for the camera to reach the posters (when it isn't there yet), then
@@ -32,6 +33,13 @@ const POSTER_HOLD_MS = 700
 const START_CHANNEL = new URLSearchParams(window.location.search).get('channel')
 // The TV panel (channels, the show's rundown, posters) only shows with ?debug.
 const DEBUG = new URLSearchParams(window.location.search).has('debug')
+// ?app: the iPad app. It opens on the room with the game's title card; Play seats the camera at
+// the TV, the set switches on, then the camera pushes into the screen and the game is played full
+// screen by touch (ScreenControls, a touch layer laid over the TV picture), with a home button
+// back out to the room.
+const APP = new URLSearchParams(window.location.search).has('app')
+const LEVEL_NAMES = ['The Grey Forest', "The Owl's Tree", 'The Broken Bridge', 'The Tall Wall', "The Owl's Storm"]
+if (APP) document.documentElement.classList.add('app-mode')
 
 // The info panel renders the README with a markdown stack about a sixth the size of the viewer,
 // so it loads on its own: in the background once the room is ready, or when first opened.
@@ -78,6 +86,10 @@ export default function App() {
   const [infoOpen, setInfoOpen] = useState(false)
   // false until the room has loaded and drawn its first frames; the loading screen covers it till then
   const [ready, setReady] = useState(false)
+  // the mounted game while the game channel is on, for the touch controls
+  const [game, setGame] = useState(null)
+  // the app's title card can start at any level (0 = level 1)
+  const [startLevel, setStartLevel] = useState(0)
   useEffect(() => {
     if (!ready) return
     hideBoot()
@@ -191,6 +203,17 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opening])
 
+  // The app: once seated with the game on, push on into the screen.
+  useEffect(() => {
+    if (!APP || stage !== 'playing' || channel !== 'game' || !tvOn || shot !== 'watchTV') return
+    const timer = setTimeout(() => setShot('screen'), 900)
+    return () => clearTimeout(timer)
+  }, [stage, channel, tvOn, shot])
+  const goHome = () => {
+    setShot('overview')
+    setStage('welcome')
+  }
+
   // The end of the show: once the outro has played, switch the set off.
   useEffect(() => {
     if (!closing || channel !== 'outro' || !tvOn) return
@@ -218,7 +241,7 @@ export default function App() {
   const feedEl = useMemo(() => document.createElement('div'), [])
   const feed =
     channel === 'game' ? (
-      <GameFeed />
+      <GameFeed touch={APP} onGame={setGame} startLevel={startLevel} />
     ) : channel === 'logo' ? (
       <div className="labs tv-labs">
         <Intro key={`${logoTheme}-${logoTake}`} theme={logoTheme} />
@@ -295,7 +318,42 @@ export default function App() {
       </Canvas>
       <BootProgress />
 
-      {ready && stage === 'welcome' && (
+      {ready && stage === 'welcome' && APP && (
+        <div className="welcome app-welcome">
+          <h1 className="app-title" aria-label="Imaginate">
+            {'Imaginate'.split('').map((c, i) => (
+              <span key={i} style={{ '--i': i }}>
+                {c}
+              </span>
+            ))}
+          </h1>
+          <p className="app-tagline">The owl took the colours. Paint them back.</p>
+          <div className="app-levels" role="radiogroup" aria-label="Start at level">
+            {LEVEL_NAMES.map((name, i) => (
+              <button
+                key={name}
+                type="button"
+                role="radio"
+                aria-checked={startLevel === i}
+                className={`app-level ${startLevel === i ? 'is-on' : ''}`}
+                onClick={() => setStartLevel(i)}
+              >
+                <span className="app-level-n">{i + 1}</span>
+                <span className="app-level-name">{name}</span>
+              </button>
+            ))}
+          </div>
+          <div className="app-welcome-pad">
+            <button type="button" className="tp-btn tp-play" onClick={play}>
+              <svg viewBox="0 0 48 48" aria-hidden="true" className="tp-icon">
+                <path d="M17 10 L37 24 L17 38 Z" className="fill" />
+              </svg>
+              <span>Play</span>
+            </button>
+          </div>
+        </div>
+      )}
+      {ready && stage === 'welcome' && !APP && (
         <div className="welcome">
           <Lockup layout="horizontal" tone="reverse" size={40} />
           <h1 className="welcome-lead">{ABOUT.lead}</h1>
@@ -315,7 +373,15 @@ export default function App() {
           </button>
         </div>
       )}
-      {ready && stage === 'playing' && (
+      {APP && (
+        <ScreenControls
+          game={game}
+          feedEl={feedEl}
+          active={stage === 'playing' && shot === 'screen' && channel === 'game'}
+          onHome={goHome}
+        />
+      )}
+      {ready && stage === 'playing' && !APP && (
         <button className="skip-button" onClick={() => setStage('explore')}>
           Explore the room
         </button>
@@ -360,7 +426,7 @@ export default function App() {
           highlighting={lit.length > 0}
         />
       )}
-      {ready && (
+      {ready && !APP && (
         <button className="info-button" onClick={() => (setInfoUsed(true), setInfoOpen(true))} aria-label="How this was made">
           i
         </button>

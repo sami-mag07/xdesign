@@ -1,12 +1,15 @@
+// Each figure has a superpower (`power`), charged by creative acts (painting, drawing the crane,
+// building) and spent in one go: see the powers in engine/index.js.
 export const characters = [
   {
     id: 'lovabelle',
     name: 'Lovabelle',
     ability: 'Dream builder: half the drawing calls the crane',
-    tuning: { craneStrokeLength: 200 },
+    tuning: { craneStrokeLength: 200, guideCoverage: 0.3 },
     image: '/characters/lovabelle',
     color: '#f08a6c',
     face: { x: 0.36, y: 0.42, size: 1 },
+    power: { id: 'heart', name: 'Heart Bounce', text: 'jumps three times as high' },
   },
   {
     id: 'fig',
@@ -16,6 +19,7 @@ export const characters = [
     image: '/characters/fig',
     color: '#5cb8f0',
     face: { x: 0.72, y: 0.5, size: 0.8 },
+    power: { id: 'frame', name: 'Frame Drop', text: 'draws a platform out of thin air' },
   },
   {
     id: 'schnatti',
@@ -25,6 +29,7 @@ export const characters = [
     image: '/characters/schnatti',
     color: '#8fd8f6',
     face: { x: 0.5, y: 0.36, size: 0.9 },
+    power: { id: 'sling', name: 'Bubble Sling', text: 'slings across wide gaps' },
   },
   {
     id: 'dock',
@@ -34,5 +39,17 @@ export const characters = [
     image: '/characters/dock',
     color: '#f4f6fb',
     face: { x: 0.52, y: 0.3, size: 0.9 },
+    power: { id: 'dig', name: 'Dig Dive', text: 'digs through walls' },
+  },
+  {
+    id: 'elle',
+    name: 'Elle',
+    ability: 'Rhythm: the power meter fills faster',
+    tuning: {},
+    chargeRate: 1.35,
+    image: '/characters/elle',
+    color: '#f2f2f4',
+    face: { x: 0.5, y: 0.42, size: 1.75 },
+    power: { id: 'echo', name: 'Echo Stairs', text: 'sings notes into floating steps' },
   },
 ]

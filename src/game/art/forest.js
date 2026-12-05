@@ -383,9 +383,18 @@ export function blades(ctx, x, base, size, count) {
   ctx.fill()
 }
 
+// A leafy branch hanging down into the frame. It grows out of a clump of foliage at its root, so
+// wherever the frame crops it, it still reads as hanging from the canopy above.
 export function leafBranch(ctx, x, y, len, angle, tone = PAL.ink) {
   ctx.save()
   ctx.translate(x, y)
+  ctx.fillStyle = css(tone)
+  ctx.beginPath()
+  for (const [dx, dy, rx, ry] of [[-26, -8, 34, 22], [6, -14, 40, 24], [34, -6, 28, 18], [-4, 4, 24, 14]]) {
+    ctx.moveTo(dx + rx, dy)
+    ctx.ellipse(dx, dy, rx, ry, 0, 0, Math.PI * 2)
+  }
+  ctx.fill()
   ctx.rotate(angle)
   stroke(ctx, tone, 5, c => {
     c.moveTo(0, 0)
@@ -536,6 +545,122 @@ function owlFace(ctx, mood, look) {
   }
 }
 
+// The owl's vacuum cleaner, drawn like a real canister vacuum: a rounded shell on wheels with a
+// chrome bumper and a carry handle, a see-through dust bin where the stolen colours swirl while it
+// sucks, a ribbed hose that bends along its curve into a metal wand, and a floor head with bristles.
+const VAC = {
+  shell: [196, 64, 82],
+  shellLit: [232, 112, 124],
+  shellDark: [130, 36, 56],
+  chrome: [214, 222, 230],
+  chromeDark: [132, 146, 160],
+  hose: [52, 56, 72],
+  hoseLit: [96, 102, 122],
+  bin: [210, 236, 244],
+}
+const SWIRL = [[228, 87, 46], [242, 193, 78], [79, 157, 105], [61, 126, 166], [160, 92, 197]]
+
+function vacuumCleaner(ctx, canX, canY, nozzleX, nozzleY, perched, active, time) {
+  const w = 44
+  const h = 28
+  const left = canX - w / 2
+  // hose first, so the canister and the floor head sit on top of its ends
+  const from = [canX + (perched ? -18 : 18), canY + 9]
+  const c1 = perched ? [canX - 34, canY - 8] : [canX + 44, canY + 16]
+  const c2 = perched ? [nozzleX + 14, nozzleY - 16] : [nozzleX - 26, nozzleY + 20]
+  const to = perched ? [nozzleX + 6, nozzleY - 4] : [nozzleX - 10, nozzleY - 2]
+  const at = (t) => {
+    const u = 1 - t
+    return [
+      u * u * u * from[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * to[0],
+      u * u * u * from[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * to[1],
+    ]
+  }
+  stroke(ctx, VAC.hose, 7, (c) => {
+    c.moveTo(...from)
+    c.bezierCurveTo(...c1, ...c2, ...to)
+  })
+  // the hose's ribs
+  ctx.strokeStyle = css(VAC.hoseLit)
+  ctx.lineWidth = 1.6
+  ctx.lineCap = 'round'
+  for (let i = 1; i < 18; i++) {
+    const t = i / 18
+    const [px, py] = at(t)
+    const [qx, qy] = at(Math.min(1, t + 0.01))
+    const a = Math.atan2(qy - py, qx - px) + Math.PI / 2
+    ctx.beginPath()
+    ctx.moveTo(px - Math.cos(a) * 3, py - Math.sin(a) * 3)
+    ctx.lineTo(px + Math.cos(a) * 3, py + Math.sin(a) * 3)
+    ctx.stroke()
+  }
+  // metal wand and floor head
+  const wandEnd = [nozzleX, nozzleY + 4]
+  stroke(ctx, VAC.chromeDark, 5, (c) => {
+    c.moveTo(...to)
+    c.lineTo(...wandEnd)
+  })
+  stroke(ctx, VAC.chrome, 2, (c) => {
+    c.moveTo(to[0], to[1] - 1)
+    c.lineTo(wandEnd[0], wandEnd[1] - 1)
+  })
+  const head = poly([[nozzleX - 12, nozzleY + 2], [nozzleX + 16, nozzleY - 2], [nozzleX + 18, nozzleY + 10], [nozzleX - 12, nozzleY + 13]], 3)
+  fill(ctx, head, VAC.shellDark)
+  fill(ctx, poly([[nozzleX - 10, nozzleY + 3], [nozzleX + 14, nozzleY - 0.5], [nozzleX + 15, nozzleY + 4], [nozzleX - 10, nozzleY + 7]], 2), VAC.shell)
+  ctx.strokeStyle = css(PAL.ink, 0.8)
+  ctx.lineWidth = 1
+  for (let i = 0; i < 9; i++) {
+    const bx = nozzleX - 10 + i * 3.4
+    ctx.beginPath()
+    ctx.moveTo(bx, nozzleY + 12.5 - i * 0.35)
+    ctx.lineTo(bx + 0.5, nozzleY + 15.5 - i * 0.35)
+    ctx.stroke()
+  }
+  // canister: wheels, shell, chrome bumper, dust bin, handle, button
+  for (const wx of [canX - 13, canX + 13]) {
+    fill(ctx, disc(wx, canY + h - 1, 6.5), PAL.ink)
+    fill(ctx, disc(wx, canY + h - 1, 3), VAC.chrome)
+  }
+  fill(ctx, box(left, canY, w, h, 13), VAC.shell)
+  fill(ctx, box(left + 3, canY + 2, w - 10, 7, 4), VAC.shellLit)
+  fill(ctx, box(left - 1.5, canY + h - 9, w + 3, 5, 2.5), VAC.chromeDark)
+  fill(ctx, box(left - 1.5, canY + h - 9, w + 3, 2.2, 1.1), VAC.chrome)
+  // the dust bin: a window into the canister, the colours it took swirl in it while it runs
+  const binX = canX + (perched ? 4 : -4)
+  ctx.save()
+  ctx.beginPath()
+  ctx.ellipse(binX, canY + 11, 9, 7, 0, 0, Math.PI * 2)
+  ctx.fillStyle = css(VAC.bin, 0.9)
+  ctx.fill()
+  ctx.clip()
+  for (let i = 0; i < 10; i++) {
+    const a = time * (active ? 7 : 1.2) + i * 0.63
+    const r = 2 + (i % 4) * 1.6
+    fill(ctx, disc(binX + Math.cos(a) * r, canY + 11 + Math.sin(a) * r * 0.75, 1.7), SWIRL[i % SWIRL.length], active ? 0.95 : 0.55)
+  }
+  ctx.restore()
+  ctx.strokeStyle = css(VAC.chromeDark)
+  ctx.lineWidth = 1.6
+  ctx.beginPath()
+  ctx.ellipse(binX, canY + 11, 9, 7, 0, 0, Math.PI * 2)
+  ctx.stroke()
+  fill(ctx, box(binX - 5, canY + 6, 3.5, 2, 1), [255, 255, 255], 0.8)
+  // carry handle and power button
+  stroke(ctx, VAC.shellDark, 3.5, (c) => {
+    c.moveTo(canX - 9, canY + 1)
+    c.quadraticCurveTo(canX, canY - 9, canX + 9, canY + 1)
+  })
+  fill(ctx, disc(canX + (perched ? -14 : 14), canY + 8, 2.6), active ? [120, 230, 140] : VAC.chrome)
+  // suction: rings drawn into the floor head while it runs
+  if (active) {
+    for (let i = 0; i < 3; i++) {
+      const k = (time * 2.2 + i / 3) % 1
+      const d = 46 * (1 - k)
+      stroke(ctx, PAL.cream, 2.5, (c) => c.arc(nozzleX + 10 + d * 0.86, nozzleY + 8 + d * 0.5, 5 + d * 0.3, 2.2, 4.1))
+    }
+  }
+}
+
 export function owl(ctx, x, y, time, o = {}) {
   const jolt = o.flinch ?? 0
   const mood = jolt > 0.35 ? 'scared' : o.mood ?? 'smug'
@@ -560,25 +685,9 @@ export function owl(ctx, x, y, time, o = {}) {
   ctx.rotate(-lean)
   const canX = perched ? -30 : o.vacuum ? -6 : 0
   const canY = perched ? 11 : 44
-  fill(ctx, box(canX - 19, canY, 38, 24, 11), TONE.metal)
-  fill(ctx, box(canX - 19, canY + 8, 38, 5, 0), mix(TONE.metal, PAL.ink, 0.35))
-  fill(ctx, disc(canX - 10, canY + 25, 5), PAL.ink)
-  fill(ctx, disc(canX + 10, canY + 25, 5), PAL.ink)
   const nozzleX = perched ? -58 : o.vacuum ? 56 : 44
   const nozzleY = perched ? 2 : o.vacuum ? 22 + Math.sin(time * 31) * 0.8 : 36
-  stroke(ctx, PAL.ink, 5, c => {
-    c.moveTo(canX + (perched ? -16 : 16), canY + 10)
-    if (perched) c.bezierCurveTo(canX - 34, canY - 8, nozzleX + 14, nozzleY - 16, nozzleX + 4, nozzleY + 2)
-    else c.bezierCurveTo(canX + 44, canY + 16, nozzleX - 26, nozzleY + 20, nozzleX - 6, nozzleY)
-  })
-  fill(ctx, poly([[nozzleX - 9, nozzleY - 7], [nozzleX + 14, nozzleY - 3], [nozzleX + 8, nozzleY + 15], [nozzleX - 12, nozzleY + 5]], 4), PAL.cream)
-  if (o.vacuum) {
-    for (let i = 0; i < 3; i++) {
-      const k = (time * 2.2 + i / 3) % 1
-      const d = 46 * (1 - k)
-      stroke(ctx, PAL.cream, 3, c => c.arc(nozzleX + 8 + d * 0.86, nozzleY + 10 + d * 0.5, 5 + d * 0.3, 2.2, 4.1))
-    }
-  }
+  vacuumCleaner(ctx, canX, canY, nozzleX, nozzleY, perched, !!o.vacuum, time)
   ctx.rotate(lean)
 
   ctx.save()

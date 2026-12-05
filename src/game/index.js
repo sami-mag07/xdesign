@@ -20,6 +20,7 @@ const KEYS = {
   jump: ['Space', 'ArrowUp', 'KeyW'],
   grab: ['ShiftLeft', 'ShiftRight', 'KeyX'],
   creative: ['KeyV'],
+  power: ['KeyF'],
   back: ['Escape'],
   action: ['Space'],
   start: ['Enter', 'NumpadEnter'],
@@ -59,6 +60,10 @@ function drawDebug(ctx, state, level) {
 }
 
 export function mountGame(container, options = {}) {
+  // options.touch: the iPad app. Hints name the finger and buttons instead of keys (see ui), and
+  // a tap in the menu picks: left third previous figure, right third next, middle starts.
+  const touch = Boolean(options.touch)
+  uiModule?.setTouch?.(touch)
   const canvas = document.createElement('canvas')
   canvas.width = SCREEN.width
   canvas.height = SCREEN.height
@@ -68,10 +73,13 @@ export function mountGame(container, options = {}) {
 
   const params = new URLSearchParams(window.location.search)
   const lookOnly = params.has('look') && lookModule?.drawLookTest
-  const levels = options.levels ?? (params.has('testlevel') || !levelModule?.levels ? [testLevel] : levelModule.levels)
+  const all = options.levels ?? (params.has('testlevel') || !levelModule?.levels ? [testLevel] : levelModule.levels)
+  // ?level=3 starts at level 3 (for testing a level without playing the ones before it)
+  const from = Math.max(0, Math.min(all.length - 1, (options.startLevel ?? Number(params.get('level') ?? 1) - 1) || 0))
+  const levels = all.slice(from)
   const level = levels[0]
   const renderer = artModule?.createRenderer?.({ level, levels })
-  const menu = { characters, index: 0, time: 0 }
+  const menu = { characters, index: 0, time: 0, level: { number: from + 1, name: level.name ?? '' } }
   let engine = null
   const start = () => {
     engine = createEngine({ level, levels, character: characters[menu.index] })
@@ -100,13 +108,26 @@ export function mountGame(container, options = {}) {
     return { x: ((e.clientX - box.left) / box.width) * SCREEN.width, y: ((e.clientY - box.top) / box.height) * SCREEN.height }
   }
   const move = (e) => (pointer = { ...point(e), down: pointer?.down ?? false })
-  const press = (e) => (pointer = { ...point(e), down: true })
+  const press = (e) => pressAt(point(e))
+  const pressAt = (at) => {
+    pointer = { ...at, down: true }
+    heard = true
+    sound?.setMuted(false)
+    if (!touch || engine) return
+    const n = characters.length
+    if (pointer.x < SCREEN.width / 3) menu.index = (menu.index + n - 1) % n
+    else if (pointer.x > (SCREEN.width * 2) / 3) menu.index = (menu.index + 1) % n
+    else start()
+  }
   const release = () => pointer && (pointer = { ...pointer, down: false })
   const leave = () => (pointer = null)
   canvas.addEventListener('pointermove', move)
   canvas.addEventListener('pointerdown', press)
   canvas.addEventListener('pointerup', release)
   canvas.addEventListener('pointerleave', leave)
+  canvas.addEventListener('pointercancel', release)
+  // the finger paints on the canvas; the page must not scroll, zoom or start a text selection
+  if (touch) Object.assign(canvas.style, { touchAction: 'none', userSelect: 'none', webkitUserSelect: 'none' })
   const sound = soundModule?.createSound?.()
 
   const held = new Set()
@@ -128,6 +149,14 @@ export function mountGame(container, options = {}) {
   window.addEventListener('keydown', down)
   window.addEventListener('keyup', up)
   window.addEventListener('blur', clear)
+  // leaving the app (home button, app switcher) lets go of every key and the finger, so nothing
+  // keeps walking or painting when it comes back
+  const away = () => {
+    if (document.visibilityState !== 'hidden') return
+    held.clear()
+    release()
+  }
+  document.addEventListener('visibilitychange', away)
   const pressed = (name) => KEYS[name].some((k) => held.has(k))
 
   let last = performance.now()
@@ -149,6 +178,7 @@ export function mountGame(container, options = {}) {
         jump: pressed('jump'),
         grab: pressed('grab'),
         creative: pressed('creative'),
+        power: pressed('power'),
         action: pressed('action'),
         back: pressed('back'),
         pick: KEYS.pick.findIndex((k) => held.has(k)) + 1 || null,
@@ -167,12 +197,41 @@ export function mountGame(container, options = {}) {
   frame = requestAnimationFrame(tick)
 
   return {
+    // On-screen buttons hold a key the same way the keyboard does, by its code (KEYS above).
+    press(code, on = true) {
+      if (on) down({ code, repeat: false, preventDefault() {} })
+      else up({ code })
+    },
+    // A touch layer laid over the picture (the iPad app) feeds the finger in directly, as fractions
+    // of the picture: kind is 'down', 'move', 'up' or 'leave'.
+    pointer(kind, fx, fy) {
+      const at = { x: fx * SCREEN.width, y: fy * SCREEN.height }
+      if (kind === 'down') pressAt(at)
+      else if (kind === 'move') pointer = { ...at, down: pointer?.down ?? false }
+      else if (kind === 'up') release()
+      else leave()
+    },
+    // what the touch controls need to know to show the right buttons
+    view() {
+      if (!engine) return { menu: true }
+      const { state } = engine
+      return {
+        menu: false,
+        mode: state.mode,
+        locked: Boolean(state.locked) || !state.player?.visible,
+        finished: Boolean(state.finished),
+        palette: state.palette?.visible ? state.palette : null,
+        canPaint: Boolean(state.canPaint),
+        powerReady: Boolean(state.power?.ready),
+      }
+    },
     destroy() {
       cancelAnimationFrame(frame)
       voice?.pause()
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', clear)
+      document.removeEventListener('visibilitychange', away)
       canvas.remove()
     },
   }

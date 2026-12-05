@@ -5,7 +5,7 @@ import {
 import {
   bigTree, branch, stump, fern, leafBranch, flower, flowerHead, flowerPose, mushroom, log, cloudPlatform, towerCrane, hut, bucket, owl, animal, driftLeaf, FLOWER_TONES,
 } from './forest.js'
-import { drawSkyLayer, drawFarLayer, drawMidLayer, drawNearLayer, drawShaftLayer, drawFrontLayer } from './scenery.js'
+import { drawSkyLayer, drawFarLayer, drawMidLayer, drawNearLayer, drawShaftLayer, drawFrontGround, drawFrontTop } from './scenery.js'
 import { createPaintMask } from './mask.js'
 import { figure, figureReach } from './figures.js'
 
@@ -89,6 +89,7 @@ function drawPlay(ctx, th, level) {
     const under = level.solids.filter(o => !o.oneWay && o.x <= cx && o.x + o.w >= cx && o.y >= level.perch.y).map(o => o.y)
     stump(ctx, th, level.perch.x, level.perch.y, level.perch.w, under.length ? Math.min(...under) : worldH)
   }
+  drawPits(ctx, th, level, worldH)
   for (const s of level.solids) {
     if (s.oneWay) continue
     const grounded = s.y + s.h >= worldH - SOLID_FLOOR_GAP
@@ -115,7 +116,158 @@ function drawPlay(ctx, th, level) {
   }
 }
 
+// The gaps in the ground: a pit that darkens into depth, with roots hanging off both edges, instead
+// of the background showing through as a flat block.
+const GRID_PX = 32
+function drawPits(ctx, th, level, worldH) {
+  const floor = level.solids
+    .filter(s => !s.oneWay && s.y + s.h >= worldH - SOLID_FLOOR_GAP)
+    .sort((a, b) => a.x - b.x)
+  const deep = th.ink(TONE.earthLow)
+  const root = th.ink(mix(TONE.earthLow, PAL.ink, 0.5))
+  for (let i = 0; i + 1 < floor.length; i++) {
+    const left = floor[i]
+    const right = floor[i + 1]
+    const x0 = left.x + left.w
+    const x1 = right.x
+    if (x1 - x0 < 8) continue
+    const top = Math.min(left.y, right.y)
+    // a pit at floor level opens onto the forest behind; a pit cut into a cliff shows its own
+    // earth walls, solid from the rim down
+    const inCliff = top < worldH - 6 * GRID_PX
+    const g = ctx.createLinearGradient(0, top, 0, Math.min(worldH, top + 200))
+    g.addColorStop(0, css(inCliff ? mix(deep, th.ink(TONE.earthMid), 0.5) : deep, inCliff ? 1 : 0))
+    g.addColorStop(0.3, css(deep, inCliff ? 1 : 0.75))
+    g.addColorStop(1, css(mix(deep, PAL.ink, 0.4), 1))
+    ctx.fillStyle = g
+    ctx.fillRect(x0 - 2, inCliff ? top + 6 : top - 30, x1 - x0 + 4, worldH - top + 30)
+    // soft shade along both walls
+    for (const [x, dir] of [[x0, 1], [x1, -1]]) {
+      const w = ctx.createLinearGradient(x, 0, x + dir * 26, 0)
+      w.addColorStop(0, css(PAL.ink, 0.35))
+      w.addColorStop(1, css(PAL.ink, 0))
+      ctx.fillStyle = w
+      ctx.fillRect(dir > 0 ? x : x - 26, Math.min(left.y, right.y), 26, worldH)
+    }
+    // roots hanging off the edges
+    ctx.strokeStyle = css(root)
+    ctx.lineCap = 'round'
+    for (const [x, edgeTop, dir] of [[x0, left.y, 1], [x1, right.y, -1]]) {
+      for (let k = 0; k < 3; k++) {
+        const rx = x + dir * (3 + k * 6)
+        const len = 22 + ((x * 7 + k * 13) % 26)
+        ctx.lineWidth = 2.6 - k * 0.6
+        ctx.beginPath()
+        ctx.moveTo(rx, edgeTop + 14 + k * 4)
+        ctx.bezierCurveTo(rx + dir * 6, edgeTop + 14 + len * 0.4, rx - dir * 4, edgeTop + 14 + len * 0.7, rx + dir * 3, edgeTop + 14 + len)
+        ctx.stroke()
+      }
+    }
+  }
+}
+
+// Fig's Frame Drop: a frame as a design tool draws it when selected, a blue outline with square
+// handles, standing in the air as a platform
+const FRAME_BLUE = [13, 153, 255]
+function drawFrame(ctx, b) {
+  ctx.save()
+  ctx.fillStyle = css(FRAME_BLUE, 0.22)
+  ctx.fillRect(b.x, b.y, b.w, b.h)
+  ctx.strokeStyle = css(FRAME_BLUE)
+  ctx.lineWidth = 2.5
+  ctx.strokeRect(b.x, b.y, b.w, b.h)
+  for (const [hx, hy] of [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]) {
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(hx - 4, hy - 4, 8, 8)
+    ctx.strokeStyle = css(FRAME_BLUE)
+    ctx.lineWidth = 1.6
+    ctx.strokeRect(hx - 4, hy - 4, 8, 8)
+  }
+  ctx.fillStyle = css(FRAME_BLUE)
+  ctx.font = "8px 'Press Start 2P', monospace"
+  ctx.fillText('Frame', b.x + 2, b.y - 7)
+  ctx.restore()
+}
+
+// Elle's Echo Stairs: a sung note hanging in the air, a white pill with a sound wave across it
+function drawNote(ctx, b) {
+  ctx.save()
+  const r = b.h / 2
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)'
+  ctx.strokeStyle = css(PAL.ink)
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.roundRect(b.x, b.y, b.w, b.h, r)
+  ctx.fill()
+  ctx.stroke()
+  ctx.strokeStyle = css(PAL.ink)
+  ctx.lineWidth = 2
+  ctx.lineCap = 'round'
+  const bars = [3, 6, 9, 5, 8, 4, 7, 3]
+  bars.forEach((hgt, i) => {
+    const x = b.x + 8 + (i * (b.w - 16)) / (bars.length - 1)
+    ctx.beginPath()
+    ctx.moveTo(x, b.y + b.h / 2 - hgt / 2)
+    ctx.lineTo(x, b.y + b.h / 2 + hgt / 2)
+    ctx.stroke()
+  })
+  ctx.restore()
+}
+
+// Ramp fields and the paths drawn in them. The field is a dashed frame with a label; each path is
+// a thick line of paint in the colour it was drawn with, with a dark edge underneath so it reads as
+// something to stand on.
+function drawPathField(ctx, state) {
+  const a = state.pathArea
+  if (a) {
+    const creative = state.mode === 'creative'
+    const pulse = 0.35 + 0.15 * Math.sin(state.time * 2.6)
+    ctx.save()
+    ctx.setLineDash([9, 7])
+    ctx.lineDashOffset = -state.time * 14
+    ctx.strokeStyle = css(PAL.cream, creative ? 0.8 : pulse)
+    ctx.lineWidth = 2.5
+    ctx.beginPath()
+    ctx.roundRect(a.x, a.y, a.w, a.h, 14)
+    ctx.stroke()
+    ctx.setLineDash([])
+    if (creative) {
+      ctx.fillStyle = css(PAL.cream, 0.08)
+      ctx.fill()
+    }
+    ctx.fillStyle = css(PAL.cream, creative ? 0.95 : 0.7)
+    ctx.font = "9px 'Press Start 2P', monospace"
+    ctx.textAlign = 'center'
+    ctx.fillText(state.paths?.length ? 'DRAW YOUR WAY' : 'DRAW YOUR WAY: A RAMP, A BRIDGE', a.x + a.w / 2, a.y + 16)
+    ctx.restore()
+  }
+  for (const p of state.paths ?? []) {
+    const pts = p.points
+    if (pts.length < 2) continue
+    ctx.save()
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    const trace = (dy) => {
+      ctx.beginPath()
+      pts.forEach((pt, i) => (i ? ctx.lineTo(pt.x, pt.y + dy) : ctx.moveTo(pt.x, pt.y + dy)))
+      ctx.stroke()
+    }
+    ctx.strokeStyle = css(PAL.ink, 0.55)
+    ctx.lineWidth = 9
+    trace(3)
+    ctx.strokeStyle = p.color ?? css(PAL.coral)
+    ctx.lineWidth = 7
+    trace(0)
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)'
+    ctx.lineWidth = 2
+    trace(-2)
+    ctx.restore()
+  }
+}
+
 function drawBody(ctx, th, b) {
+  if (b.kind === 'frame') return drawFrame(ctx, b)
+  if (b.kind === 'note') return drawNote(ctx, b)
   if (b.kind === 'plank') log(ctx, th, b.x, b.y, b.w, b.h, b.angle ?? 0, Math.round(b.w + b.h + (b.id?.length ?? 0) + (b.id?.charCodeAt(b.id.length - 1) ?? 0)))
   else if (b.kind === 'cloud') cloudPlatform(ctx, th, b.x, b.y, b.w, b.h)
   else if (b.kind !== 'crane') crate(ctx, th, b.x, b.y, b.w, b.h)
@@ -146,9 +298,35 @@ function drawBrush(ctx, x, y, size, angle, paint, glow, time, grip = 0) {
   ctx.restore()
 }
 
-function layerCanvas(width, height, draw, th) {
-  const c = makeCanvas(width, height)
-  draw(c.getContext('2d'), th, c.width, c.height, rng(31))
+// Background layers are drawn with headroom above the screen: trees reach past the top of their
+// layer, and in a tall level (the owl's tree) the layers slide down as the camera climbs, which
+// would show a crown cut flat where the canvas ended. `pad` is that headroom; the layer keeps its
+// own coordinates and is drawn `pad` higher. `blur` softens distant layers for depth.
+const LAYER_PAD = 220
+function layerCanvas(width, height, draw, th, { pad = 0, blur = 0 } = {}) {
+  const c = makeCanvas(width, height + pad)
+  const ctx = c.getContext('2d')
+  ctx.translate(0, pad)
+  draw(ctx, th, width, height, rng(31))
+  c.pad = pad
+  if (!blur || !('filter' in ctx)) return c
+  const soft = makeCanvas(c.width, c.height)
+  const sctx = soft.getContext('2d')
+  sctx.filter = `blur(${blur}px)`
+  sctx.drawImage(c, 0, 0)
+  soft.pad = pad
+  return soft
+}
+
+// the same picture in one flat colour, for the front layers at night
+function nightCopy(canvas) {
+  const c = makeCanvas(canvas.width, canvas.height)
+  const ctx = c.getContext('2d')
+  ctx.drawImage(canvas, 0, 0)
+  ctx.globalCompositeOperation = 'source-in'
+  ctx.fillStyle = css(NIGHT_FRONT)
+  ctx.fillRect(0, 0, c.width, c.height)
+  c.pad = canvas.pad ?? 0
   return c
 }
 
@@ -167,10 +345,10 @@ function createScene(level) {
   const widthFor = drift => Math.ceil(VIEW_W + span * drift) + 2
 
   const build = (back, near, play, skyTheme = back, mid = back) => ({
-    sky: layerCanvas(widthFor(DRIFT.sky), VIEW_H, drawSkyLayer, skyTheme),
-    far: layerCanvas(widthFor(DRIFT.far), VIEW_H, drawFarLayer, back),
-    mid: layerCanvas(widthFor(DRIFT.mid), VIEW_H, drawMidLayer, mid),
-    near: layerCanvas(widthFor(DRIFT.near), VIEW_H, drawNearLayer, near),
+    sky: layerCanvas(widthFor(DRIFT.sky), VIEW_H, drawSkyLayer, skyTheme, { pad: LAYER_PAD }),
+    far: layerCanvas(widthFor(DRIFT.far), VIEW_H, drawFarLayer, back, { pad: LAYER_PAD, blur: 1.4 }),
+    mid: layerCanvas(widthFor(DRIFT.mid), VIEW_H, drawMidLayer, mid, { pad: LAYER_PAD, blur: 0.6 }),
+    near: layerCanvas(widthFor(DRIFT.near), VIEW_H, drawNearLayer, near, { pad: LAYER_PAD }),
     play: layerCanvas(worldW, worldH, (ctx, th) => drawPlay(ctx, th, level), play),
     theme: play,
     back,
@@ -179,23 +357,19 @@ function createScene(level) {
   const grey = build(GREY_BACK, GREY_NEAR, GREY_PLAY, morning ? { ...GREY_BACK, sky: SKY_MORNING, greySky: GREY_BACK.ink } : GREY_BACK)
   const colour = build(COLOUR, COLOUR, COLOUR, morning ? { ...COLOUR, sky: SKY_MORNING } : COLOUR)
   const skyTone = morning ? SKY_MORNING.top : PAL.sky
-  const front = layerCanvas(widthFor(DRIFT.front), VIEW_H, drawFrontLayer, COLOUR)
-  const frontNight = makeCanvas(front.width, front.height)
-  {
-    const fx = frontNight.getContext('2d')
-    fx.drawImage(front, 0, 0)
-    fx.globalCompositeOperation = 'source-in'
-    fx.fillStyle = css(NIGHT_FRONT)
-    fx.fillRect(0, 0, front.width, front.height)
-  }
-  const shafts = layerCanvas(widthFor(DRIFT.mid), VIEW_H, drawShaftLayer, COLOUR)
+  // the front is two layers: ferns stand on the world's ground, branches hang from the frame's top
+  const front = layerCanvas(widthFor(DRIFT.front), VIEW_H, drawFrontGround, COLOUR)
+  const frontNight = nightCopy(front)
+  const frontTop = layerCanvas(widthFor(DRIFT.front), VIEW_H, drawFrontTop, COLOUR, { pad: LAYER_PAD })
+  const frontTopNight = nightCopy(frontTop)
+  const shafts = layerCanvas(widthFor(DRIFT.mid), VIEW_H, drawShaftLayer, COLOUR, { pad: LAYER_PAD })
   let nightSets = null
   const nightSet = () => {
     if (!nightSets) {
       nightSets = {
         grey: build(NIGHT_GREY.far, NIGHT_GREY.near, NIGHT_GREY.play, NIGHT_GREY.far, NIGHT_GREY.mid),
         colour: build(NIGHT.far, NIGHT.near, NIGHT.play, NIGHT.far, NIGHT.mid),
-        dusk: layerCanvas(widthFor(DRIFT.sky), VIEW_H, drawSkyLayer, DUSK),
+        dusk: layerCanvas(widthFor(DRIFT.sky), VIEW_H, drawSkyLayer, DUSK, { pad: LAYER_PAD }),
       }
     }
     return nightSets
@@ -232,6 +406,75 @@ function createScene(level) {
   const puffs = []
   const noise = rng(77)
 
+  // The figure's face reacts to what just happened, and a fall into a gap ends in a little show:
+  // scared on the way down, then on respawn it pops back in with a ring of paint drops and dizzy
+  // stars. Visual only, the engine's timing is untouched. [seconds, rank]: a stronger reaction
+  // is not cut short by a weaker one.
+  const REACT = { excited: [0.45, 1], strain: [0.3, 1], oof: [0.42, 2], delight: [1.1, 3], dizzy: [1.7, 4] }
+  const reaction = { mood: null, until: 0, rank: 0 }
+  let respawnAt = -10
+  function react(state, mood) {
+    const [seconds, rank] = REACT[mood]
+    if (state.time < reaction.until && rank < reaction.rank) return
+    Object.assign(reaction, { mood, until: state.time + seconds, rank })
+  }
+  function moodOf(state, player, overGap) {
+    // a new level restarts the clock
+    if (reaction.until - state.time > 5) reaction.until = 0
+    if (respawnAt - state.time > 5) respawnAt = -10
+    if (state.time < reaction.until) return reaction.mood
+    if (!player.onGround && (player.vy ?? 0) > 0 && (overGap || (player.vy ?? 0) > 900)) return 'scared'
+    return player.mood ?? 'neutral'
+  }
+  const backOut = (k) => 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2
+  function star(ctx, x, y, r, tone, alpha) {
+    ctx.beginPath()
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5
+      const d = i % 2 ? r * 0.45 : r
+      ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d)
+    }
+    ctx.closePath()
+    ctx.fillStyle = css(tone, alpha)
+    ctx.fill()
+  }
+  function drawPlayer(ctx, state, player, px, feet, squash, facing, tilt, overGap) {
+    const still = player.onGround && Math.abs(player.vx ?? 0) < 8
+    const mood = moodOf(state, player, overGap)
+    const id = player.character ?? 'pawn'
+    const since = state.time - respawnAt
+    if (since >= 0 && since < 0.6) {
+      const k = since / 0.6
+      const grow = Math.max(0.02, backOut(k))
+      ctx.save()
+      ctx.translate(px, feet)
+      ctx.scale(grow, grow)
+      ctx.translate(-px, -feet)
+      figure(ctx, id, px, feet, squash, facing, state.time, mood, tilt, still)
+      ctx.restore()
+      // a ring of paint drops bursting out as it lands back
+      const out = 1 - (1 - k) ** 3
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2 + 0.3
+        const r = 10 + 48 * out
+        const x = px + Math.cos(a) * r
+        const y = feet - 22 + Math.sin(a) * r * 0.7 + 26 * k * k
+        fill(ctx, disc(x, y, 3.4 * (1 - k) + 0.8), FLOWER_TONES[i % FLOWER_TONES.length], 1 - k)
+      }
+    } else {
+      figure(ctx, id, px, feet, squash, facing, state.time, mood, tilt, still)
+    }
+    if (since >= 0 && since < REACT.dizzy[0]) {
+      const fade = clamp((REACT.dizzy[0] - since) / 0.4, 0, 1) * clamp(since / 0.25, 0, 1)
+      const top = feet - 56 * squash
+      for (let i = 0; i < 3; i++) {
+        const a = since * 7 + (i * Math.PI * 2) / 3
+        const front = Math.sin(a) > 0
+        star(ctx, px + Math.cos(a) * 15, top + Math.sin(a) * 4, front ? 4.2 : 3.2, [246, 185, 59], fade * (front ? 1 : 0.6))
+      }
+    }
+  }
+
   function dust(x, y, count) {
     for (let i = 0; i < count; i++) {
       const dir = count === 1 ? 0 : i % 2 ? 1 : -1
@@ -239,10 +482,44 @@ function createScene(level) {
     }
   }
 
+  // Painting outside the flowers brings colour back around the brush. Painting the hut (level 1's
+  // last stop) fills it: after enough strokes the whole hut floods with colour, its windows light
+  // up, sparks fly and the chimney starts to smoke.
+  const HUT_STROKES = 36
+  let hutPaint = 0
+  let hutDoneAt = -10
+  const onHut = (x, y) =>
+    hutBox && x > hutBox.x - 12 && x < hutBox.x + HUT_BOX.w + 12 && y > hutBox.base - HUT_BOX.h - 70 && y < hutBox.base + 6
+  function daub(event, state) {
+    mask.grow({ x: event.x, y: event.y, r: 30, time: 0.25 })
+    if (cover !== 'full') cover = 'mixed'
+    if (!onHut(event.x, event.y) || hutDoneAt >= 0) return
+    if (++hutPaint < HUT_STROKES) return
+    hutDoneAt = state.time
+    const cx = hutBox.x + HUT_BOX.w / 2
+    const cy = hutBox.base - HUT_BOX.h / 2
+    mask.grow({ x: cx, y: cy, r: 190, time: 0.9 })
+    react(state, 'delight')
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2
+      const v = 90 + noise() * 120
+      puffs.push({ x: cx + Math.cos(a) * 40, y: cy + Math.sin(a) * 30, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, life: 0, max: 0.9 + noise() * 0.4, r: 2.5 + noise() * 2.5, tone: FLOWER_TONES[i % FLOWER_TONES.length] })
+    }
+  }
+
   function handle(event, state, flowers) {
+    if (event.type === 'daub') daub(event, state)
     const source = COLOUR_SOURCES[event.type]
     if (source && source(mask, event, flowers) && cover !== 'full') cover = 'mixed'
     if (event.type === 'paint') flinchAt = state.time
+    if (event.type === 'hop' && event.r === 2 && !event.id) react(state, 'excited')
+    else if (event.type === 'land' && !event.id && (event.r ?? 0) >= 0.75) react(state, 'oof')
+    else if (event.type === 'push') react(state, 'strain')
+    else if (event.type === 'paint') react(state, 'delight')
+    else if (event.type === 'respawn') {
+      react(state, 'dizzy')
+      respawnAt = state.time
+    }
     if (event.type === 'drain') {
       drainJob = { t: 0, time: Math.max(0.1, event.r ?? 5) }
       cover = 'mixed'
@@ -281,6 +558,42 @@ function createScene(level) {
       if (event.id) pops.set(event.id, state.time)
       if (event.type === 'crane') for (const b of state.bodies ?? []) if (b.kind === 'crane') pops.set(b.id, state.time)
       dust(event.x, event.y, 3)
+    } else if (event.type === 'power' && event.id === 'heart') {
+      // Heart Bounce: a fountain of little hearts from the take-off
+      for (let i = 0; i < 14; i++) {
+        const a = -Math.PI / 2 + (noise() - 0.5) * 1.8
+        const v = 120 + noise() * 160
+        puffs.push({ x: event.x, y: event.y - 6, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: 0.8 + noise() * 0.4, r: 3 + noise() * 2, tone: [250, 92, 140], heart: true })
+      }
+      react(state, 'excited')
+    } else if (event.type === 'dig') {
+      // Dig Dive: earth flying up where the figure goes in and where it comes out
+      for (let i = 0; i < 12; i++) {
+        const a = -Math.PI / 2 + (noise() - 0.5) * 2.2
+        const v = 90 + noise() * 140
+        puffs.push({ x: event.x, y: event.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: 0.6 + noise() * 0.3, r: 2.5 + noise() * 3, tone: [120, 84, 60] })
+      }
+      dust(event.x, event.y, 3)
+      if (event.id === 'out') react(state, 'delight')
+    } else if (event.type === 'power' && event.id === 'echo') {
+      // Echo Stairs: little notes float up from the singer
+      for (let i = 0; i < 10; i++) {
+        puffs.push({ x: event.x + (noise() - 0.5) * 20, y: event.y - 30, vx: 40 + noise() * 80, vy: -60 - noise() * 90, life: 0, max: 0.9 + noise() * 0.4, r: 2.6, tone: PAL.ink })
+      }
+      react(state, 'delight')
+    } else if (event.type === 'power') {
+      dust(event.x, event.y, 2)
+      react(state, 'excited')
+    } else if (event.type === 'powerReady') {
+      // the meter is full: a ring of sparks around the figure
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2
+        puffs.push({ x: event.x + Math.cos(a) * 10, y: event.y + 10 + Math.sin(a) * 10, vx: Math.cos(a) * 110, vy: Math.sin(a) * 110, life: 0, max: 0.6, r: 2.2, tone: [246, 185, 59] })
+      }
+      react(state, 'delight')
+    } else if (event.type === 'powerFizzle') {
+      dust(event.x, event.y, 2)
+      react(state, 'oof')
     } else if (event.type === 'respawn') {
       dust(event.x, event.y, 2)
     }
@@ -442,10 +755,10 @@ function createScene(level) {
       const oy = name === 'play' ? -camY : rise(drift)
       ctx.save()
       if (lean) ctx.transform(1, 0, lean, 1, -lean * (HORIZON + oy), 0)
-      ctx.drawImage(set[name], -camX * drift, oy)
+      ctx.drawImage(set[name], -camX * drift, oy - (set[name].pad ?? 0))
       if (after) {
         ctx.globalAlpha = night
-        ctx.drawImage(after[name], -camX * drift, oy)
+        ctx.drawImage(after[name], -camX * drift, oy - (after[name].pad ?? 0))
         ctx.globalAlpha = 1
       }
       ctx.restore()
@@ -504,7 +817,7 @@ function createScene(level) {
     back('mid', DRIFT.mid, SWAY.mid, 1.9)
     if (set === colour && night < 1) {
       ctx.globalAlpha = 1 - night
-      ctx.drawImage(shafts, -camX * DRIFT.mid, -camY)
+      ctx.drawImage(shafts, -camX * DRIFT.mid, rise(DRIFT.mid) - shafts.pad)
       ctx.globalAlpha = 1
     }
     haze(336, 26, 0.26, -7, 2.1)
@@ -512,7 +825,18 @@ function createScene(level) {
     haze(370, 16, 0.2, 9, 4)
     ctx.save()
     ctx.translate(-camX, -camY)
-    if (hutBox) hut(ctx, theme, hutBox.x, hutBox.base, HUT_BOX.w, HUT_BOX.h, level.night ? clamp(night * 1.6 - 0.3, 0, 1) : 0.5, doorAt)
+    const hutJoy = hutDoneAt >= 0 && state.time >= hutDoneAt ? clamp((state.time - hutDoneAt) / 0.8, 0, 1) : 0
+    if (hutBox) hut(ctx, theme, hutBox.x, hutBox.base, HUT_BOX.w, HUT_BOX.h, Math.max(level.night ? clamp(night * 1.6 - 0.3, 0, 1) : 0.5, hutJoy), doorAt)
+    if (hutBox && hutJoy > 0) {
+      // smoke from the chimney once the hut is painted
+      const sx = hutBox.x + HUT_BOX.w * (doorAt < 0.5 ? 0.66 : 0.22) + 10
+      const sy = hutBox.base - HUT_BOX.h - 60
+      for (let i = 0; i < 4; i++) {
+        const k = (state.time * 0.35 + i / 4) % 1
+        const puff = disc(sx + Math.sin(k * 5 + i) * 6 + k * 18, sy - k * 90, 7 + k * 12)
+        fill(ctx, puff, mix(PAL.cream, PAL.ink, 0.25), hutJoy * 0.8 * (1 - k))
+      }
+    }
     ctx.restore()
     back('play', 1)
     ctx.fillStyle = css(theme.ink(TONE.earthLow))
@@ -543,7 +867,7 @@ function createScene(level) {
   function drawCrane(ctx, th, b, state) {
     const cx = b.x + b.w / 2
     if (craneSeen === null || state.time - craneSeen.last > 1) {
-      craneSeen = { at: state.time, last: state.time, ground: groundBelow(state, cx + 150, state.camera.y), trolley: b.hookX ?? cx, hookY: b.hookY ?? b.y + b.h, speed: 0, dip: 0, dipSpeed: 0, rest: new Map(), lifted: new Set() }
+      craneSeen = { at: state.time, last: state.time, ground: groundBelow(state, b.mastX ?? cx + 150, state.camera.y), trolley: b.hookX ?? cx, hookY: b.hookY ?? b.y + b.h, speed: 0, dip: 0, dipSpeed: 0, rest: new Map(), lifted: new Set() }
       for (const body of state.bodies ?? []) if (body.kind === 'plank') craneSeen.rest.set(body.id, body.y)
     }
     const c = craneSeen
@@ -564,7 +888,48 @@ function createScene(level) {
     c.dipSpeed += (-c.dip * 140 - c.dipSpeed * 6 + clamp(pull, -200, 200) * 0.02) * dt
     c.dip += c.dipSpeed * dt
     const side = cx + 150 < worldW - 60 ? 1 : -1
-    towerCrane(ctx, th, { tone: toneOf(b.color, PAL.mustard), mastX: cx + side * 150, groundY: Math.min(c.ground, worldH), jibY: b.y + 4, trolleyX: b.x + b.w / 2, hookX, hookY: b.hookY ?? b.y + b.h, dip: clamp(c.dip, -6, 10) })
+    const mastX = b.mastX ?? cx + side * 150
+    towerCrane(ctx, th, { tone: toneOf(b.color, PAL.mustard), mastX, groundY: Math.min(c.ground, worldH), jibY: b.y + 4, trolleyX: b.x + b.w / 2, hookX, hookY: b.hookY ?? b.y + b.h, dip: clamp(c.dip, -6, 10) })
+    if (b.sketch?.length) drawSketchPanel(ctx, b, mastX, b.y + 4, b.x + b.w / 2 < mastX ? 1 : -1)
+  }
+
+  // The operated crane carries the player's own drawing on a board hung from its counter-jib:
+  // the strokes in their colours, so the crane is visibly the one the player made.
+  function drawSketchPanel(ctx, b, mastX, jibY, away) {
+    const w = 74
+    const h = 54
+    const x = mastX + away * 64 - w / 2
+    const y = jibY + 22
+    ctx.save()
+    ctx.strokeStyle = css(PAL.ink)
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(x + 12, jibY + 6)
+    ctx.lineTo(x + 12, y)
+    ctx.moveTo(x + w - 12, jibY + 6)
+    ctx.lineTo(x + w - 12, y)
+    ctx.stroke()
+    fill(ctx, box(x - 3, y - 3, w + 6, h + 6, 8), PAL.ink)
+    fill(ctx, box(x, y, w, h, 6), PAL.cream)
+    ctx.beginPath()
+    ctx.rect(x + 4, y + 4, w - 8, h - 8)
+    ctx.clip()
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 2.4
+    for (const line of b.sketch) {
+      if (line.points.length < 2) continue
+      ctx.strokeStyle = line.color ?? css(PAL.coral)
+      ctx.beginPath()
+      line.points.forEach((pt, i) => {
+        const px = x + 5 + pt.x * (w - 10)
+        const py = y + 5 + pt.y * (h - 10)
+        if (i === 0) ctx.moveTo(px, py)
+        else ctx.lineTo(px, py)
+      })
+      ctx.stroke()
+    }
+    ctx.restore()
   }
 
   function drawCreative(ctx, state, flowers, theme) {
@@ -677,7 +1042,18 @@ function createScene(level) {
     const reach = figureReach(player.character)
     const squash = clamp(player.squash ?? 1, 0.5, 1.5)
     const aim = cursor ? Math.atan2(cursor.y - (feet - 15 * squash), cursor.x - (px + facing * reach)) - Math.PI / 2 : facing * -1.1
-    if (shown) figure(ctx, player.character ?? 'pawn', px, feet, squash, facing, state.time, player.mood ?? 'neutral', tilt, player.onGround && Math.abs(player.vx ?? 0) < 8)
+    drawPathField(ctx, state)
+    if (shown && state.power?.active === 'sling') {
+      // Bubble Sling: a trail of little speech bubbles behind the figure
+      for (let i = 1; i <= 5; i++) {
+        const bx = px - facing * i * 18
+        const by = feet - 22 + Math.sin(state.time * 14 + i) * 3
+        const r = 7 - i
+        fill(ctx, box(bx - r * 1.3, by - r, r * 2.6, r * 2, r), [133, 227, 255], 0.85 - i * 0.12)
+        fill(ctx, disc(bx - facing * r, by + r, r * 0.45), [133, 227, 255], 0.85 - i * 0.12)
+      }
+    }
+    if (shown) drawPlayer(ctx, state, player, px, feet, squash, facing, tilt, floorY >= worldH + 100)
     if (shown && creative) drawBrush(ctx, px + facing * reach, feet - 15 * squash, 0.5, aim, paint, false, state.time, 36)
 
     if (night > 0.6) {
@@ -695,7 +1071,16 @@ function createScene(level) {
       const k = d.life / d.max
       ctx.fillStyle = css(d.tone, d.soft ? 0.5 * (1 - k) : 1)
       ctx.beginPath()
-      ctx.arc(d.x, d.y, d.r * (d.soft ? 1 + k * 0.8 : 1 - k * 0.5), 0, Math.PI * 2)
+      if (d.heart) {
+        // a small heart: two lobes and a point
+        const r = d.r * (1 - k * 0.4)
+        ctx.arc(d.x - r * 0.5, d.y, r * 0.55, Math.PI, 0)
+        ctx.arc(d.x + r * 0.5, d.y, r * 0.55, Math.PI, 0)
+        ctx.lineTo(d.x, d.y + r * 1.1)
+        ctx.closePath()
+      } else {
+        ctx.arc(d.x, d.y, d.r * (d.soft ? 1 + k * 0.8 : 1 - k * 0.5), 0, Math.PI * 2)
+      }
       ctx.fill()
     }
     if (bird) owl(ctx, bird.x, bird.y, state.time, bird)
@@ -749,7 +1134,10 @@ function createScene(level) {
       }
     }
 
-    const frontY = tall ? (worldH - VIEW_H - camY) * DRIFT.front : -camY
+    // ferns move with the ground (in the owl's tree they stay down at its foot); the branches
+    // hang from the top of the frame wherever the camera is
+    const frontY = tall ? worldH - VIEW_H - camY : -camY
+    const topY = tall ? 0 : -camY
     const lean = SWAY.front * Math.sin(state.time * 0.7)
     ctx.save()
     ctx.transform(1, 0, lean, 1, -lean * (VIEW_H + frontY), 0)
@@ -759,6 +1147,17 @@ function createScene(level) {
       ctx.drawImage(frontNight, -camX * DRIFT.front, frontY)
       ctx.globalAlpha = 1
     }
+    ctx.restore()
+    ctx.save()
+    ctx.transform(1, 0, -lean, 1, 0, 0)
+    ctx.drawImage(frontTop, -camX * DRIFT.front, topY - frontTop.pad)
+    if (night > 0) {
+      ctx.globalAlpha = night
+      ctx.drawImage(frontTopNight, -camX * DRIFT.front, topY - frontTop.pad)
+      ctx.globalAlpha = 1
+    }
+    ctx.restore()
+    ctx.save()
     const frontTone = mix(PAL.ink, NIGHT_FRONT, night)
     const first = Math.floor((camX * DRIFT.close - 400) / CLOSE_GAP)
     for (let k = first; k <= first + 1; k++) {
@@ -768,7 +1167,7 @@ function createScene(level) {
         fern(ctx, x, VIEW_H + 70 + frontY, 170, -0.3, frontTone)
         fern(ctx, x + 130, VIEW_H + 76 + frontY, 140, 0.34, frontTone)
       } else {
-        leafBranch(ctx, x, -20 + (tall ? 0 : -camY), 420, 0.5, frontTone)
+        leafBranch(ctx, x, -34 + (tall ? 0 : -camY), 330, 1.02, frontTone)
       }
     }
     ctx.restore()
@@ -787,7 +1186,7 @@ function createScene(level) {
     ctx.translate(-camX, -camY)
     if (creative) {
       drawCreative(ctx, state, flowers, theme)
-      if (shown) figure(ctx, player.character ?? 'pawn', px, feet, squash, facing, state.time, player.mood ?? 'neutral', tilt, player.onGround && Math.abs(player.vx ?? 0) < 8)
+      if (shown) drawPlayer(ctx, state, player, px, feet, squash, facing, tilt, false)
       if (shown) drawBrush(ctx, px + facing * reach, feet - 15 * squash, 0.5, aim, paint, false, state.time, 36)
     }
     for (const b of state.bodies ?? []) {

@@ -131,7 +131,7 @@ export const greyForest = {
         { t: 2.2, throw: { ids: ['plankA', 'plankB', 'plankC'] } },
         { t: 4.2, owl: { path: [{ t: 0, ...owlAt(23.5, 2) }, { t: 1.2, ...owlAt(33, -4) }] } },
         { t: 4.6, lock: false, creative: true, gate: (PLANKS + 4) * G, sign: { x: (PLANKS - 2) * G, y: FLOOR - 4 * G, key: 'V' } },
-        { t: 4.6, drawing: { x: (PLANKS - 3) * G, y: 2 * G, w: 9 * G, h: 6 * G } },
+        { t: 4.6, drawing: { x: (PLANKS - 3) * G, y: 2 * G, w: 9 * G, h: 6 * G, guide: 'crane' } },
         { t: 4.8, bubble: { who: 'hint', text: 'Too heavy? Draw a crane.' } },
         { t: 5.6, owl: null },
       ],

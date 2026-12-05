@@ -72,6 +72,32 @@ function drawBubble(ctx, state) {
   lines.forEach((l, i) => text(ctx, l, x + width / 2, y + 15 + i * 14, size, INK))
 }
 
+// On a touch screen (the iPad app) there are no keys to name: hints talk about the finger and
+// the on-screen buttons instead, the sign shows a brush, and the canvas palette gives way to the
+// tappable colour pots that the touch controls draw.
+let touch = false
+export function setTouch(on) {
+  touch = Boolean(on)
+}
+const TOUCH_TEXT = [
+  [/^PRESS V TO PAINT$/i, 'TAP THE BRUSH TO PAINT'],
+  [/HOLD SPACE TO DRAW/i, 'DRAW WITH YOUR FINGER'],
+  [/SPACE DROP/i, 'TAP AGAIN TO PUT IT DOWN'],
+  [/SPACE GRAB/i, 'TAP IT TO PICK IT UP'],
+  [/(ARROWS MOVE\s+SPACE PAINT|HOLD SPACE AND MOVE TO PAINT)/i, 'PAINT WITH YOUR FINGER'],
+]
+export function touchText(value) {
+  for (const [pattern, words] of TOUCH_TEXT) if (pattern.test(value)) return words
+  return value
+    .replace(/\s*V( OR ESC)? BACK/gi, '')
+    .replace(/PRESS V/gi, 'Tap the brush')
+    .replace(/move the clouds/gi, 'drag the clouds')
+    .replace(/PRESS ENTER/gi, 'Tap')
+    .replace(/\bCLICK\b/gi, 'Tap')
+    .replace(/\s*V = BACK/gi, '')
+    .trim()
+}
+
 function hintFor(state) {
   if (state.hint) return state.hint
   if (state.bubble?.who === 'hint') return state.bubble.text
@@ -84,7 +110,9 @@ function hintFor(state) {
 }
 
 function drawHint(ctx, state) {
-  const value = hintFor(state)
+  const raw = hintFor(state)
+  if (!raw) return
+  const value = touch ? touchText(raw) : raw
   if (!value) return
   const pulse = 0.5 + 0.5 * Math.sin(state.time * 2.5)
   const lines = value.toUpperCase().split('\n')
@@ -133,13 +161,61 @@ function drawSign(ctx, state) {
   ctx.roundRect(x - size / 2 + 4, top + 3, size - 8, 5, 3)
   ctx.fill()
   ctx.globalAlpha = 1
-  text(ctx, key, x + 1, top + size / 2 + 2, key.length > 1 ? 10 : 16, INK)
+  // on a touch screen there is no V key: the keycap shows a brush (the brush button)
+  if (touch && key === 'V') brushMark(ctx, x + 2, top + size / 2 + 1, 1.35)
+  else text(ctx, key, x + 1, top + size / 2 + 2, key.length > 1 ? 10 : 16, INK)
   ctx.fillStyle = PAPER
   ctx.beginPath()
   ctx.moveTo(x - 6, y + depth + size - 1)
   ctx.lineTo(x + 6, y + depth + size - 1)
   ctx.lineTo(x, y + depth + size + 8)
   ctx.fill()
+}
+
+// a small paintbrush, tip down-left, for the sign on touch screens (where there is no V key)
+function brushMark(ctx, x, y, zoom) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(zoom, zoom)
+  ctx.rotate(-Math.PI / 4)
+  ctx.fillStyle = INK
+  ctx.beginPath()
+  ctx.roundRect(-2.5, -11, 5, 12, 2)
+  ctx.fill()
+  ctx.fillStyle = '#c9ced8'
+  ctx.fillRect(-3, 1, 6, 3)
+  ctx.fillStyle = CORAL
+  ctx.beginPath()
+  ctx.moveTo(-3, 4)
+  ctx.quadraticCurveTo(-3.5, 9, 0, 12)
+  ctx.quadraticCurveTo(3.5, 9, 3, 4)
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
+}
+
+// The superpower meter: fills with creative acts; when full the figure's power is ready to use.
+const POWER_NAMES = { heart: 'HEART BOUNCE', sling: 'BUBBLE SLING', frame: 'FRAME DROP', dig: 'DIG DIVE', echo: 'ECHO STAIRS' }
+function drawPower(ctx, state) {
+  const p = state.power
+  if (!p?.id || state.mode === 'creative') return
+  const x = W - 150
+  const y = 20
+  const ready = p.ready
+  const glow = ready ? 0.6 + 0.4 * Math.sin(state.time * 5) : 1
+  text(ctx, touch ? 'POWER' : 'POWER  F', x, y + 2, 8, ready ? GOLD : PAPER, 'left')
+  ctx.fillStyle = INK
+  ctx.globalAlpha = 0.55
+  ctx.beginPath()
+  ctx.roundRect(x + 60, y - 4, 72, 8, 4)
+  ctx.fill()
+  ctx.globalAlpha = glow
+  ctx.fillStyle = GOLD
+  ctx.beginPath()
+  ctx.roundRect(x + 60, y - 4, Math.max(4, 72 * Math.min(1, p.charge)), 8, 4)
+  ctx.fill()
+  ctx.globalAlpha = 1
+  if (ready) text(ctx, `${POWER_NAMES[p.id] ?? 'POWER'} READY`, x + 66, y + 20, 7, GOLD)
 }
 
 function drawEnergy(ctx, state) {
@@ -162,7 +238,7 @@ function drawEnergy(ctx, state) {
 
 function drawPalette(ctx, state) {
   const { palette } = state
-  if (!palette?.visible) return
+  if (!palette?.visible || touch) return
   const colors = palette.colors ?? [CORAL, GOLD, MINT, '#6fa8ff', '#c98bff']
   const index = palette.index ?? 0
   const active = state.mode === 'creative'
@@ -205,7 +281,35 @@ function drawDrawingArea(ctx, state) {
     ctx.fillRect(cx, cy, 2 * sx, arm * sy)
   }
   ctx.globalAlpha = 1
+  if (d.guide && d.samples?.length) {
+    drawGuide(ctx, d, a, w, h, state.time)
+    return
+  }
   if (!d.strokes?.length) text(ctx, 'DRAW HERE', a.x + w / 2, a.y + h / 2, 8, PAPER)
+}
+
+// The drawing guide: the shape to draw as a dashed outline, each part turning gold once it has been
+// drawn over, and a line saying what to draw and how far along it is.
+const GUIDE_WORDS = { crane: 'TRACE THE CRANE', flower: 'DRAW A FLOWER' }
+function drawGuide(ctx, d, a, w, h, time) {
+  const pulse = 0.55 + 0.25 * Math.sin(time * 3)
+  ctx.save()
+  ctx.lineCap = 'round'
+  d.samples.forEach(([u, v], i) => {
+    const x = a.x + u * w
+    const y = a.y + v * h
+    const done = d.covered?.[i]
+    ctx.fillStyle = done ? GOLD : PAPER
+    ctx.globalAlpha = done ? 0.95 : pulse
+    ctx.beginPath()
+    ctx.arc(x, y, done ? 3 : 2.2, 0, Math.PI * 2)
+    ctx.fill()
+  })
+  ctx.globalAlpha = 1
+  const share = Math.round((d.coverage ?? 0) * 100)
+  const words = GUIDE_WORDS[d.guide] ?? 'DRAW HERE'
+  text(ctx, share > 0 ? `${words}  ${share}%` : words, a.x + w / 2, a.y - 10, 8, share > 0 ? GOLD : PAPER)
+  ctx.restore()
 }
 
 function drawFlowerProgress(ctx, state) {
@@ -246,6 +350,7 @@ export function drawHud(ctx, state) {
   drawBubble(ctx, state)
   drawEnergy(ctx, state)
   drawFlowerProgress(ctx, state)
+  drawPower(ctx, state)
   drawPalette(ctx, state)
   drawHint(ctx, state)
   ctx.restore()
@@ -290,7 +395,8 @@ export function drawMenu(ctx, menu) {
   marquee(ctx, 16, t, 1)
   marquee(ctx, H - 24, t, -1)
   title(ctx, 'PAINT IT BACK', 82, 32, t)
-  text(ctx, 'LEVEL 1  THE GREY FOREST', W / 2, 126, 8, MINT)
+  const lv = menu.level ?? { number: 1, name: 'The Grey Forest' }
+  text(ctx, `LEVEL ${lv.number}  ${lv.name}`.toUpperCase(), W / 2, 126, 8, MINT)
 
   const hop = Math.abs(Math.sin(t * 2.4))
   const feet = 330
@@ -310,9 +416,10 @@ export function drawMenu(ctx, menu) {
     ctx.fillRect(W / 2 - (menu.characters.length * 16) / 2 + i * 16 + 3, 350, 10, 4)
   })
   text(ctx, who.name.toUpperCase(), W / 2, 376, 20, PAPER)
-  text(ctx, who.ability.toUpperCase(), W / 2, 402, 9, MINT)
+  text(ctx, who.ability.toUpperCase(), W / 2, 398, 8, MINT)
+  if (who.power) text(ctx, `POWER: ${who.power.name} - ${who.power.text}`.toUpperCase(), W / 2, 414, 7, GOLD)
   ctx.globalAlpha = 0.65 + 0.35 * Math.sin(t * 2.5)
-  text(ctx, 'PRESS ENTER TO START', W / 2, 438, 12, GOLD)
+  text(ctx, touch ? 'TAP TO START' : 'PRESS ENTER TO START', W / 2, 438, 12, GOLD)
   ctx.globalAlpha = 1
   ctx.restore()
 }

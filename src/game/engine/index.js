@@ -60,6 +60,13 @@ export const TUNING = {
   strokePoints: 2000,
   craneStrokeLength: 400,
   giftStrokeLength: 300,
+  // share of a drawing guide's outline that has to be drawn over
+  guideCoverage: 0.5,
+  // drawn paths (ramp fields): how far up a path may lift the feet in one step, so slopes can be
+  // walked but walls drawn straight up cannot; how many paths a field keeps; spacing of their points
+  pathClimb: 3.2,
+  pathsKept: 4,
+  pathStep: 6,
   flowerPoints: 400,
   flowerPointStep: 2,
   craneArrive: 0.5,
@@ -68,6 +75,10 @@ export const TUNING = {
   craneSwing: 1.9,
   craneWidth: 96,
   craneHeight: 128,
+  // the operated crane (a level's drawing step with crane: 'operate'): how far the jib reaches
+  // from the mast, and how quickly a hooked plank follows the finger (it lags, like a load on a rope)
+  craneReach: 1400,
+  craneFollow: 9,
   throwTime: 0.7,
   throwArc: 90,
   throwGap: 0.3,
@@ -89,6 +100,25 @@ const KINDS = {
   plank: { pushable: true, needsPower: 2, gravity: true },
   cloud: { pushable: false, gravity: false, oneWay: true },
   crane: { pushable: false, gravity: false },
+  // Fig's Frame Drop: a platform drawn out of thin air, stood on like a cloud, gone after a while
+  frame: { pushable: false, gravity: false, oneWay: true },
+  // Elle's Echo Stairs: sung notes hanging in the air as steps
+  note: { pushable: false, gravity: false, oneWay: true },
+}
+
+// Superpowers (characters.js `power.id`). The meter fills with creative acts and one use empties it.
+export const POWER = {
+  charge: { paint: 0.34, crane: 0.3, build: 0.25, gift: 0.5 },
+  heartHeight: 250,
+  slingSpeed: 560,
+  slingTime: 0.85,
+  frameCells: 5,
+  frameLife: 10,
+  digReach: 520,
+  noteSteps: 3,
+  noteRise: 56,
+  noteWidth: 56,
+  noteLife: 10,
 }
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
@@ -125,6 +155,47 @@ export function stagedRecognizer() {
   return 'crane'
 }
 
+// Drawing guides: the rough shape a drawing area asks for, as polylines in 0..1 of the area. The
+// area shows it as a dashed outline; the crane (or the gift) only comes once enough of the outline
+// is drawn over, so a random scribble no longer does it. Each point along the outline counts as
+// covered when a stroke passes within GUIDE_REACH (a share of the area's size).
+export const GUIDES = {
+  crane: [
+    [[0.14, 0.94], [0.38, 0.94]],
+    [[0.26, 0.94], [0.26, 0.16]],
+    [[0.08, 0.18], [0.92, 0.18]],
+    [[0.26, 0.16], [0.4, 0.05], [0.6, 0.18]],
+    [[0.78, 0.18], [0.78, 0.6]],
+    [[0.72, 0.6], [0.84, 0.6], [0.84, 0.7]],
+  ],
+  flower: [
+    [[0.5, 0.96], [0.5, 0.52]],
+    [[0.5, 0.75], [0.36, 0.66], [0.3, 0.74], [0.5, 0.75]],
+    ...Array.from({ length: 6 }, (_, i) => {
+      const a = (i / 6) * Math.PI * 2
+      const cx = 0.5 + Math.cos(a) * 0.15
+      const cy = 0.32 + Math.sin(a) * 0.18
+      return Array.from({ length: 9 }, (_, k) => {
+        const b = (k / 8) * Math.PI * 2
+        return [cx + Math.cos(b) * 0.08, cy + Math.sin(b) * 0.09]
+      })
+    }),
+  ],
+}
+export const GUIDE_REACH = 0.08
+export function guideSamples(name) {
+  const out = []
+  for (const line of GUIDES[name] ?? []) {
+    for (let i = 1; i < line.length; i++) {
+      const [ax, ay] = line[i - 1]
+      const [bx, by] = line[i]
+      const n = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) / 0.04))
+      for (let k = i === 1 ? 0 : 1; k <= n; k++) out.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n])
+    }
+  }
+  return out
+}
+
 const PALETTE = ['#e4572e', '#f2c14e', '#4f9d69', '#3d7ea6', '#a05cc5']
 
 const HINTS = {
@@ -135,6 +206,7 @@ const HINTS = {
   place: 'PUT IT WHERE YOU CAN JUMP ON IT',
   aside: 'PUT IT OUT OF THE WAY',
   crane: 'DRAW A CRANE IN THE BOX',
+  build: 'SET IT DOWN: A BRIDGE, A STEP, A WAY',
   gift: 'DRAW A GIFT FOR THE OWL',
   back: 'V = BACK',
   width: 44,
@@ -144,7 +216,7 @@ const withBack = (text) => (text.length + 3 + HINTS.back.length <= HINTS.width ?
 
 const FREE_PLAY = [{ id: 'clouds', at: 0, until: Infinity, script: [{ t: 0, creative: true }] }]
 
-function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
+function createWorld({ level, character, recognize, hasNext, paletteIndex, powerCharge = 0 }) {
   const T = { ...TUNING, ...(character?.tuning ?? {}) }
   const walls = level.solids.filter((s) => !s.oneWay).map((s) => ({ x: s.x, y: s.y, w: s.w, h: s.h }))
   const ledges = level.solids.filter((s) => s.oneWay).map((s) => ({ x: s.x, y: s.y, w: s.w, h: s.h }))
@@ -280,14 +352,24 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   let accumulator = 0
   let jumpHeld = false
   let creativeHeld = false
+  let powerHeld = false
+  const power = { id: character?.power?.id ?? null, charge: powerCharge, active: null, until: 0, frames: 0 }
+  const charge = (kind) => {
+    if (!power.id) return
+    const before = power.charge
+    power.charge = Math.min(1, power.charge + (POWER.charge[kind] ?? 0) * (character?.chargeRate ?? 1))
+    if (before < 1 && power.charge >= 1) emit('powerReady', centerX(player), player.y, { id: power.id })
+  }
   let actionHeld = false
-  let pending = { creative: false, back: false, press: false, release: false, pick: null, cycle: 0 }
+  let pending = { creative: false, back: false, press: false, release: false, pick: null, cycle: 0, power: false }
   let backHeld = false
   let pickHeld = null
   let cycleHeld = 0
   let actionDown = false
   let pointerLive = false
   let strokeClock = 0
+  // painting outside a flower: 'daub' events let the renderer bring colour back where the brush goes
+  let daubClock = 0
   let focusPX = player.x + player.w / 2
   let focusPY = player.y + player.h * T.chestHeight
   let lastPointer = null
@@ -328,6 +410,16 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   let fresh = true
   let gifted = false
   let entered = false
+  // Ramp fields: a level step `pathArea { x, y, w, h }` marks a field in front of a big obstacle.
+  // A line drawn in it in creative mode becomes a path in the air: it does not fall, the figure
+  // lands on it from above and walks along it like ground (slopes too, up to a steepness).
+  const paths = []
+  let pathStroke = null
+  // The hut also opens by tapping its door (from close by) or by painting it: strokes on the hut
+  // count up, and a fully painted hut lets the figure in.
+  let hutPaint = 0
+  const HUT_STROKES = 36
+  const hutBox = door ? { x: door.x - 120, y: door.y + door.h - 112 - 64, w: 120 + door.w + 64, h: 112 + 64 } : null
   let brushing = null
   let brushHeld = false
   const cover = new Map()
@@ -541,6 +633,94 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     emit('hop', centerX(player), feet(), { r: 2 })
   }
 
+  // Dock's Dig Dive: the first place ahead, past a wall or up on a ledge too high to climb, where the
+  // figure can stand; null when there is nothing to dig through
+  function digSpot() {
+    const dir = player.facing < 0 ? -1 : 1
+    const here = feet()
+    const solidsAt = (x) => [...walls, ...bodies.filter((b) => !b.ghost && !b.oneWay && b.kind !== 'cloud')].filter((o) => o.x < x + player.w && o.x + o.w > x)
+    let passed = false
+    for (let d = 16; d <= POWER.digReach; d += 8) {
+      const x = player.x + dir * d
+      if (x < 0 || x + player.w > level.width) break
+      const column = solidsAt(x)
+      const inWay = column.some((o) => o.y < here - 4 && o.y + o.h > player.y + 4)
+      if (inWay) passed = true
+      const tops = column.map((o) => o.y).filter((y) => y >= 0)
+      if (!tops.length) continue
+      const top = Math.min(...tops)
+      if (!passed && here - top <= 64) continue
+      const spot = { x, y: top - player.h, w: player.w, h: player.h }
+      if (spot.y < 0) continue
+      if (!column.some((o) => overlap(spot, o)) && !bodies.some((b) => !b.ghost && overlap(spot, b))) return spot
+    }
+    return null
+  }
+
+  function usePower() {
+    if (!power.id || power.charge < 1 || state.mode !== 'play') return
+    const dir = player.facing < 0 ? -1 : 1
+    if (power.id === 'heart') {
+      player.vy = -Math.sqrt(2 * T.gravity * POWER.heartHeight)
+      player.onGround = false
+      hopping = false
+      jumping = false
+    } else if (power.id === 'sling') {
+      power.active = 'sling'
+      power.until = state.time + POWER.slingTime
+      player.onGround = false
+      hopping = false
+    } else if (power.id === 'frame') {
+      const w = POWER.frameCells * GRID
+      const x = clamp(dir > 0 ? player.x + player.w + 6 : player.x - 6 - w, 0, level.width - w)
+      const body = makeBody({ id: `frame${++power.frames}`, kind: 'frame', x, y: feet(), w, h: 16 }, 0)
+      body.expires = state.time + POWER.frameLife
+      body.px = body.x
+      body.py = body.y
+      bodies.push(body)
+    } else if (power.id === 'echo') {
+      // three notes, each a step higher than the last, rising ahead of the figure
+      // they climb from where the figure stands towards where it faces, and back away from any
+      // wall in the way, so singing right in front of a wall still builds a way up it
+      for (let i = 0; i < POWER.noteSteps; i++) {
+        const w = POWER.noteWidth
+        const y = feet() - (i + 1) * POWER.noteRise
+        let x = clamp(centerX(player) + dir * (i * 30 - 10) - w / 2, 0, level.width - w)
+        for (let k = 0; k < 40 && walls.some((o) => overlap({ x, y, w, h: 14 }, o)); k++) x = clamp(x - dir * 8, 0, level.width - w)
+        const body = makeBody({ id: `note${++power.frames}`, kind: 'note', x, y, w, h: 14 }, 0)
+        body.expires = state.time + POWER.noteLife
+        body.px = body.x
+        body.py = body.y
+        body.tone = i
+        bodies.push(body)
+      }
+    } else if (power.id === 'dig') {
+      const spot = digSpot()
+      if (!spot) {
+        emit('powerFizzle', centerX(player), feet(), { id: power.id })
+        return
+      }
+      emit('dig', centerX(player), feet(), { id: 'in' })
+      player.x = spot.x
+      player.y = spot.y
+      player.px = player.x
+      player.py = player.y
+      player.vx = 0
+      player.vy = 0
+      emit('dig', centerX(player), feet(), { id: 'out' })
+    }
+    power.charge = 0
+    emit('power', centerX(player), feet(), { id: power.id })
+  }
+
+  function stepPowers() {
+    for (const body of [...bodies]) if (body.expires && state.time >= body.expires) {
+      emit('return', centerX(body), body.y, { id: body.id })
+      removeBody(body)
+    }
+    if (power.active === 'sling' && state.time >= power.until) power.active = null
+  }
+
   function stepPlayer(input, jumpPressed) {
     const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0)
     const wasOnGround = player.onGround
@@ -589,7 +769,12 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       player.vx = approach(player.vx, 0, T.airDrag * STEP)
     }
 
-    let gravity = T.gravity
+    if (power.active === 'sling') {
+      // Bubble Sling: a fast, nearly level glide in the facing direction
+      player.vx = (player.facing < 0 ? -1 : 1) * POWER.slingSpeed
+      player.vy = -24
+    }
+    let gravity = power.active === 'sling' ? 0 : T.gravity
     if (player.vy > 0) gravity *= T.fallGravityScale
     else if (jumping && input.jump && player.vy > -T.apexSpeed) gravity *= T.apexGravityScale
     player.vy = Math.min(T.maxFall, player.vy + gravity * STEP)
@@ -598,6 +783,16 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     pullGrabbed()
     const ground = movePlayerY(player.vy * STEP)
     player.onGround = Boolean(ground)
+    // drawn paths: land on them from above and follow their slope (a little higher each step at most)
+    if (!player.onGround && player.vy >= 0 && paths.length) {
+      const f = feet()
+      const y = pathSurface(centerX(player), f - T.pathClimb - player.vy * STEP, f + 2)
+      if (y !== null && !walls.some((o) => overlap({ x: player.x, y: y - player.h, w: player.w, h: player.h }, o))) {
+        player.y = y - player.h
+        player.vy = 0
+        player.onGround = true
+      }
+    }
 
     if (ground?.isSolid && player.x >= ground.o.x && player.x + player.w <= ground.o.x + ground.o.w) {
       safe = { x: player.x, y: player.y }
@@ -680,6 +875,18 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   function stepReturns() {
     for (const body of bodies) {
       if (!body.returns || body.ghost) continue
+      // dropped into a pit: it falls out of the world and comes back to where it started
+      if (body.y > level.height + 120 && !blockedAt({ x: body.home.x, y: body.home.y, w: body.w, h: body.h }, body)) {
+        body.x = body.home.x
+        body.y = body.home.y
+        body.px = body.x
+        body.py = body.y
+        body.vx = 0
+        body.vy = 0
+        body.grounded = false
+        emit('return', centerX(body), body.y + body.h, { id: body.id })
+        continue
+      }
       const cx = centerX(body)
       const cy = body.y + body.h / 2
       const inLost = lost.some((r) => inside(cx, cy, r))
@@ -772,10 +979,12 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     body.grounded = false
     body.ghost = false
     body.held = false
+    body.angle = 0
     carried = null
     cursor.holding = null
     cursor.blocked = false
     emit('drop', centerX(body), body.y + body.h / 2, { id: body.id })
+    if (crane?.operate && heavy(body)) charge('build')
   }
 
   function tryDrop() {
@@ -794,6 +1003,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     const me = { x: player.x, y: player.y, w: player.w, h: player.h }
     const things = [...flowers.filter((f) => !f.painted), ...bodies.filter((b) => b.movable && !b.ghost)]
     if (state.drawing.active) things.push(state.drawing)
+    if (state.pathArea) things.push(state.pathArea)
     let best = null
     let bestDistance = T.creativeFrameReach
     for (const thing of things) {
@@ -844,7 +1054,73 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     emit('mode', centerX(player), player.y, { id: mode })
   }
 
+  // what the operated crane can lift: planks, beams and heavy blocks
+  const heavy = (b) => b.kind === 'plank' || b.kind === 'crate'
+
+  // The crane the player operates: it parks for good, wears the player's drawing, and turns every
+  // plank into something the player can hook (tap), carry (drag) and set down (lift the finger).
+  function parkCrane() {
+    const planks = bodies.filter((b) => heavy(b) && !b.flight)
+    const d = state.drawing
+    const cx = planks.length ? (Math.min(...planks.map((b) => b.x)) + Math.max(...planks.map((b) => b.x + b.w))) / 2 : d.x + d.w / 2
+    const top = planks.length ? Math.min(...planks.map((b) => b.y)) : d.y + d.h
+    const restY = Math.max(camera.y + 24, top - T.craneHeight - 120)
+    const body = makeBody({ id: 'crane', kind: 'crane', x: cx - T.craneWidth / 2, y: Math.min(camera.y, restY) - T.craneHeight - 20, w: T.craneWidth, h: T.craneHeight }, 0)
+    body.ghost = true
+    body.px = body.x
+    body.py = body.y
+    const lengths = new Map()
+    for (const line of strokes) lengths.set(line.color, (lengths.get(line.color) ?? 0) + strokeLength([line]))
+    body.color = [...lengths.entries()].sort((p, q) => q[1] - p[1])[0]?.[0] ?? state.palette.colors[state.palette.index]
+    // the drawing, in 0..1 of the drawing box, for the panel on the crane
+    body.sketch = strokes.map((line) => ({ color: line.color, points: line.map((pt) => ({ x: (pt.x - d.x) / d.w, y: (pt.y - d.y) / d.h })) }))
+    const side = cx + 150 < level.width - 60 ? 1 : -1
+    body.mastX = cx + side * 150
+    body.hookX = cx
+    body.hookY = restY + 70
+    bodies.push(body)
+    for (const plank of planks) plank.movable = true
+    crane = { operate: true, body, restY, time: 0, fromY: body.y, swing: 0, swingSpeed: 0, lastX: cx }
+    state.drawing.active = false
+    endStroke()
+    emit('crane', centerX(body), restY + T.craneHeight, { id: body.id })
+    charge('crane')
+  }
+
+  function stepOperatedCrane() {
+    const { body } = crane
+    crane.time += STEP
+    if (crane.time <= T.craneArrive) {
+      body.y = mix(crane.fromY, crane.restY, ease(crane.time / T.craneArrive))
+      body.hookY = body.y + 70
+      return
+    }
+    body.y = crane.restY
+    const load = carried && heavy(carried) ? carried : null
+    const want = load ? centerX(load) : body.hookX
+    // the trolley runs along the jib to stay over the load, within the jib's reach
+    const trolley = clamp(want, body.mastX - T.craneReach, body.mastX + T.craneReach)
+    body.x = approach(body.x, trolley - T.craneWidth / 2, 900 * STEP)
+    const speed = (centerX(body) - crane.lastX) / STEP
+    crane.lastX = centerX(body)
+    // a load on a rope sways against the trolley's motion and settles
+    crane.swingSpeed += (-crane.swing * 60 - crane.swingSpeed * 5 - speed * 0.02) * STEP
+    crane.swing += crane.swingSpeed * STEP
+    if (load) {
+      body.hookX = centerX(load)
+      body.hookY = load.y
+      load.angle = clamp(crane.swing, -0.25, 0.25)
+    } else {
+      body.hookX = approach(body.hookX, centerX(body), 600 * STEP)
+      body.hookY = approach(body.hookY, crane.restY + 70, 500 * STEP)
+    }
+  }
+
   function startCrane() {
+    if (state.drawing.crane === 'operate') {
+      parkCrane()
+      return
+    }
     const planks = bodies.filter((b) => b.kind === 'plank' && !b.flight)
     if (planks.length === 0) return
     if (carried && carried.kind === 'plank') {
@@ -891,6 +1167,10 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
 
   function stepCrane() {
     if (!crane) return
+    if (crane.operate) {
+      stepOperatedCrane()
+      return
+    }
     crane.time += STEP
     const { body, planks, top, middle, side } = crane
     const t = crane.time
@@ -937,16 +1217,32 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     crane = null
   }
 
+  // marks the guide's outline points near a new stroke point as covered
+  function coverGuide(px, py) {
+    const d = state.drawing
+    if (!d.guide || !d.samples?.length) return
+    const reach = GUIDE_REACH * Math.max(d.w, d.h)
+    let count = 0
+    d.samples.forEach(([u, v], i) => {
+      if (!d.covered[i] && Math.hypot(d.x + u * d.w - px, d.y + v * d.h - py) <= reach) d.covered[i] = 1
+      count += d.covered[i]
+    })
+    d.coverage = count / d.samples.length
+  }
+
   function judge() {
     const total = strokeLength(strokes)
     if (entries[entryIndex]?.done?.gift) {
-      if (gifted || !state.drawing.active || total < T.giftStrokeLength) return
+      if (gifted || !state.drawing.active) return
+      if (state.drawing.guide ? state.drawing.coverage < T.guideCoverage : total < T.giftStrokeLength) return
       gifted = true
       state.drawing.active = false
       emit('gift', state.drawing.x + state.drawing.w / 2, state.drawing.y + state.drawing.h / 2)
+      charge('gift')
       return
     }
-    if (judging || crane || !state.drawing.active || total < judgedLength + T.craneStrokeLength) return
+    if (judging || crane || !state.drawing.active) return
+    if (state.drawing.guide ? state.drawing.coverage < T.guideCoverage : total < judgedLength + T.craneStrokeLength) return
     judgedLength = total
     const result = recognize(strokes.map((s) => s.map((p) => ({ x: p.x, y: p.y }))))
     if (result && typeof result.then === 'function') {
@@ -991,8 +1287,16 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       return
     }
     if (flowerAt(cursor.x, cursor.y)) return
+    if (state.pathArea && inside(cursor.x, cursor.y, state.pathArea)) {
+      pathStroke = { color: state.palette.colors[state.palette.index], points: [{ x: cursor.x, y: cursor.y }] }
+      paths.push(pathStroke)
+      while (paths.filter((p) => p !== pathStroke).length >= T.pathsKept) paths.splice(paths.findIndex((p) => p !== pathStroke), 1)
+      emit('stroke', cursor.x, cursor.y, { id: 'path' })
+      return
+    }
     if (state.drawing.active && inside(cursor.x, cursor.y, state.drawing) && strokes.reduce((n, s) => n + s.length, 0) < T.strokePoints) {
       stroke = [{ x: cursor.x, y: cursor.y }]
+      coverGuide(cursor.x, cursor.y)
       stroke.color = state.palette.colors[state.palette.index]
       strokes.push(stroke)
     }
@@ -1030,11 +1334,13 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     flower.painted = true
     state.energy = flowers.filter((f) => f.painted).length / flowers.length
     emit('paint', flower.x + flower.w / 2, flower.y + flower.h / 2, { id: flower.id })
+    charge('paint')
   }
 
   function brush() {
     strokeClock = Math.max(0, strokeClock - STEP)
-    const painting = actionDown && !carried && !stroke
+    daubClock = Math.max(0, daubClock - STEP)
+    const painting = actionDown && !carried && !stroke && !pathStroke
     const flower = painting ? flowers.find((f) => inside(cursor.x, cursor.y, f, T.flowerMargin)) : null
     const dragged = painting && brushHeld
     brushHeld = painting
@@ -1044,6 +1350,11 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
         sweep(brushing.flower, last, { x: cursor.x - brushing.flower.x, y: cursor.y - brushing.flower.y })
       }
       brushing = null
+      if (painting && daubClock <= 0) {
+        daubClock = 0.04
+        emit('daub', cursor.x, cursor.y, { r: state.palette.index })
+        if (hutBox && inside(cursor.x, cursor.y, hutBox)) hutPaint++
+      }
       return
     }
     const color = state.palette.colors[state.palette.index]
@@ -1078,6 +1389,29 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   function releaseAction() {
     if (carried && Math.hypot(cursor.x - carryFrom.x, cursor.y - carryFrom.y) > T.dragDrop) tryDrop()
     endStroke()
+    if (pathStroke) {
+      if (pathStroke.points.length < 2) paths.splice(paths.indexOf(pathStroke), 1)
+      else emit('path', pathStroke.points[0].x, pathStroke.points[0].y, { r: pathStroke.points.length })
+      pathStroke = null
+    }
+  }
+
+  // the highest drawn-path surface at x between y top and y bottom, or null
+  function pathSurface(x, top, bottom) {
+    let best = null
+    for (const p of paths) {
+      const pts = p.points
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1]
+        const b = pts[i]
+        const lo = Math.min(a.x, b.x)
+        const hi = Math.max(a.x, b.x)
+        if (x < lo || x > hi || hi - lo < 0.01) continue
+        const y = a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x)
+        if (y >= top && y <= bottom && (best === null || y < best)) best = y
+      }
+    }
+    return best
   }
 
   function stepCreative(input, edges) {
@@ -1098,7 +1432,15 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     cursor.x = clamp(cursor.x, camera.x, camera.x + viewWidth())
     cursor.y = clamp(cursor.y, camera.y, camera.y + viewHeight())
 
-    if (carried) {
+    if (carried && crane?.operate && heavy(carried)) {
+      const reach = crane.body.mastX
+      const tx = clamp(cursor.x - carryOffset.x, Math.max(0, reach - T.craneReach - carried.w / 2), Math.min(level.width - carried.w, reach + T.craneReach - carried.w / 2))
+      const ty = Math.max(crane.restY + 40, cursor.y - carryOffset.y)
+      const k = 1 - Math.exp(-T.craneFollow * STEP)
+      carried.x += (tx - carried.x) * k
+      carried.y += (ty - carried.y) * k
+      cursor.blocked = !fits(carried, carried.x, carried.y)
+    } else if (carried) {
       carried.x = clamp(cursor.x - carryOffset.x, 0, level.width - carried.w)
       carried.y = cursor.y - carryOffset.y
       cursor.blocked = !fits(carried, carried.x, carried.y)
@@ -1115,11 +1457,21 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     }
     brush()
 
+    if (pathStroke) {
+      const a = state.pathArea
+      const last = pathStroke.points[pathStroke.points.length - 1]
+      const x = clamp(cursor.x, a.x, a.x + a.w)
+      const y = clamp(cursor.y, a.y, a.y + a.h)
+      if (Math.hypot(x - last.x, y - last.y) >= T.pathStep) pathStroke.points.push({ x, y })
+    }
     if (stroke) {
       const last = stroke[stroke.length - 1]
       const x = clamp(cursor.x, state.drawing.x, state.drawing.x + state.drawing.w)
       const y = clamp(cursor.y, state.drawing.y, state.drawing.y + state.drawing.h)
-      if (Math.hypot(x - last.x, y - last.y) >= T.strokeStep) stroke.push({ x, y })
+      if (Math.hypot(x - last.x, y - last.y) >= T.strokeStep) {
+        stroke.push({ x, y })
+        coverGuide(x, y)
+      }
     }
   }
 
@@ -1234,11 +1586,16 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     }
     if ('palette' in step) state.palette.visible = Boolean(step.palette)
     if ('bucket' in step) state.bucket.visible = Boolean(step.bucket)
+    if ('pathArea' in step) state.pathArea = step.pathArea ? { ...step.pathArea } : null
     if ('drawing' in step) {
       strokes.length = 0
       stroke = null
       judgedLength = 0
-      if (step.drawing) Object.assign(state.drawing, { active: true, x: step.drawing.x, y: step.drawing.y, w: step.drawing.w, h: step.drawing.h })
+      if (step.drawing) {
+        const guide = step.drawing.guide ?? null
+        const samples = guide ? guideSamples(guide) : []
+        Object.assign(state.drawing, { active: true, x: step.drawing.x, y: step.drawing.y, w: step.drawing.w, h: step.drawing.h, crane: step.drawing.crane ?? 'clear', guide, samples, covered: samples.map(() => 0), coverage: 0 })
+      }
       else state.drawing.active = false
     }
   }
@@ -1249,6 +1606,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       if (waiting.length > 0 && director.throws.length > 0) return false
       return !bodies.some((b) => b.kind === 'plank' && overlap(b, done.clear))
     }
+    if (done.crane) return Boolean(crane?.operate) && crane.time > T.craneArrive
     if ('reach' in done) {
       if (typeof done.reach === 'number') return player.x + player.w >= done.reach
       return overlap(player, done.reach)
@@ -1327,6 +1685,10 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       else camera.shake = director.shake.strength * (1 - k)
     }
     state.locked = director.lock
+    state.paths = paths.map((p) => ({ color: p.color, points: p.points }))
+    state.power = { id: power.id, charge: power.charge, ready: Boolean(power.id) && power.charge >= 1, active: power.active }
+    // whether V would open creative mode right now (the touch controls show the brush on it)
+    state.canPaint = director.creative
     state.night = level.night ? clamp((centerX(player) - level.night.from) / (level.night.to - level.night.from), 0, 1) : 0
     state.hint = director.hint ?? autoHint()
   }
@@ -1362,6 +1724,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       if (closest === Infinity) return null
       return flower.distance === closest ? HINTS.openPaint : HINTS.openChange
     }
+    if (carried && crane?.operate && heavy(carried)) return withBack(HINTS.build)
     if (carried) return withBack(carried.kind === 'cloud' ? HINTS.place : HINTS.aside)
     const point = { x: cursor.x, y: cursor.y, w: 0, h: 0 }
     const body = nearest(point, movable)
@@ -1446,13 +1809,28 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     applyAnswer()
     stepCreative(input, edges)
     const waitsAtDoor = !state.finished && entries[entryIndex]?.done?.enter && door && !entered
-    if (waitsAtDoor && input.up && state.mode === 'play' && !director.lock && player.onGround && overlap(player, door)) {
+    const enterHut = () => {
+      if (state.mode === 'creative') setMode('play')
       entered = true
+      player.x = door.x + door.w / 2 - player.w / 2
+      player.y = door.y + door.h - player.h
+      player.px = player.x
+      player.py = player.y
       player.visible = false
       player.vx = 0
       emit('enter', door.x + door.w / 2, door.y + door.h / 2)
     }
+    if (waitsAtDoor && !director.lock) {
+      const atDoor = input.up && state.mode === 'play' && player.onGround && overlap(player, door)
+      // a tap on the door, from near enough to walk over
+      const tap = edges.press && state.mode === 'play' && pointerTarget
+      const tapped = tap && inside(camera.x + pointerTarget.x / (camera.zoom || 1), camera.y + pointerTarget.y / (camera.zoom || 1), door, 28)
+      const near = Math.abs(centerX(player) - (door.x + door.w / 2)) < 360
+      if (atDoor || (tapped && near) || hutPaint >= HUT_STROKES) enterHut()
+    }
     const free = state.mode === 'play' && !director.lock && player.visible
+    if (free && edges.power) usePower()
+    stepPowers()
     stepPlayer(free ? input : idle, free && edges.jump)
     stepThrows()
     stepCrane()
@@ -1484,10 +1862,13 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       place(b.view, b)
       b.view.held = b.held
       b.view.angle = b.angle
+      b.view.movable = b.movable
       if (b.kind === 'crane') {
         b.view.color = b.color
         b.view.hookX = b.hookX
         b.view.hookY = b.hookY
+        b.view.mastX = b.mastX
+        b.view.sketch = b.sketch
       }
       state.bodies.push(b.view)
     }
@@ -1517,6 +1898,8 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     const action = Boolean(input.action) || Boolean(input.pointer?.down)
     let jumpPressed = jump && !jumpHeld
     if (creative && !creativeHeld) pending.creative = true
+    if (input.power && !powerHeld) pending.power = true
+    powerHeld = Boolean(input.power)
     const back = Boolean(input.back)
     if (back && !backHeld) pending.back = true
     backHeld = back
@@ -1540,7 +1923,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       accumulator -= STEP
       step(input, { jump: jumpPressed, ...pending })
       jumpPressed = false
-      pending = { creative: false, back: false, press: false, release: false, pick: null, cycle: 0 }
+      pending = { creative: false, back: false, press: false, release: false, pick: null, cycle: 0, power: false }
     }
     if (jumpPressed) jumpBuffer = T.jumpBuffer
     publish(accumulator / STEP)
@@ -1565,11 +1948,11 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   return { state, update, settle }
 }
 
-export function createEngine({ level, levels, character, recognize = stagedRecognizer }) {
+export function createEngine({ level, levels, character, recognize = stagedRecognizer, powerCharge = 0 }) {
   const list = levels ?? [level]
   let index = 0
-  const make = (paletteIndex) => createWorld({ level: list[index], character, recognize, hasNext: index < list.length - 1, paletteIndex })
-  let world = make(null)
+  const make = (paletteIndex, powerCharge = 0) => createWorld({ level: list[index], character, recognize, hasNext: index < list.length - 1, paletteIndex, powerCharge })
+  let world = make(null, powerCharge)
   const state = { level: index, ...world.state }
 
   function update(dt, input) {
@@ -1577,7 +1960,7 @@ export function createEngine({ level, levels, character, recognize = stagedRecog
     if (world.state.next) {
       const events = world.state.events
       index += 1
-      world = make(world.state.palette.index)
+      world = make(world.state.palette.index, world.state.power?.charge ?? 0)
       world.settle()
       world.state.events.unshift(...events)
       world.state.events.push({ type: 'level', x: world.state.player.x, y: world.state.player.y, id: index })
