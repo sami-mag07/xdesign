@@ -45,14 +45,18 @@ function drawBubble(ctx, state) {
   const { bubble } = state
   if (!bubble || bubble.who === 'hint') return
   const speaker = bubble.who === 'owl' ? state.owl : state.player
-  const anchor = toScreen(state, speaker.x + speaker.w / 2, speaker.y)
+  const zoom = state.camera.zoom || 1
+  const tall = bubble.who === 'owl' ? 0 : 22
+  const anchor = toScreen(state, speaker.x + speaker.w / 2, speaker.y - tall)
+  const foot = toScreen(state, speaker.x + speaker.w / 2, speaker.y + speaker.h)
   const size = 8
   const lines = wrap(ctx, bubble.text.toUpperCase(), size, 230)
   const width = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 24
   const height = lines.length * 14 + 16
   const x = Math.max(8, Math.min(W - width - 8, anchor.x - width / 2))
-  const below = anchor.y - height - 34 < 6
-  const y = below ? Math.min(H - height - 40, anchor.y + 110) : anchor.y - height - 34
+  const gap = 16 * zoom
+  const below = anchor.y - height - gap < 6
+  const y = below ? Math.min(H - height - 44, foot.y + gap) : anchor.y - height - gap
   ctx.fillStyle = PAPER
   ctx.beginPath()
   ctx.roundRect(x, y, width, height, 9)
@@ -121,6 +125,7 @@ function drawHint(ctx, state) {
 
 function drawSign(ctx, state) {
   if (state.mode === 'creative' || state.player?.visible === false) return
+  if (state.bubble?.who === 'player') return
   if (!offersV(state)) return
   const key = state.sign?.visible && state.sign.key ? state.sign.key : 'V'
   const zoom = state.camera.zoom || 1
@@ -163,7 +168,7 @@ function drawSign(ctx, state) {
 }
 
 function drawEnergy(ctx, state) {
-  if (!state.palette?.visible || state.energy == null) return
+  if (!state.palette?.visible || state.energy == null || !(state.flowers ?? []).length) return
   text(ctx, 'ENERGY', 18, 22, 8, PAPER, 'left')
   ctx.fillStyle = INK
   ctx.globalAlpha = 0.55
@@ -229,10 +234,12 @@ function drawDrawingArea(ctx, state) {
 }
 
 function drawFlowerProgress(ctx, state) {
-  const flowers = state.flowers ?? []
+  const buds = state.buds ?? []
+  const flowers = (state.flowers ?? []).length ? state.flowers : buds
   if (!flowers.length || !state.palette?.visible) return
   const done = flowers.filter((f) => f.painted).length
-  text(ctx, `FLOWERS ${done}/${flowers.length}`, 18, 42, 8, done === flowers.length ? MINT : PAPER, 'left')
+  const label = flowers === buds ? `BRANCHES ${done}` : `FLOWERS ${done}/${flowers.length}`
+  text(ctx, label, 18, flowers === buds ? 22 : 42, 8, done === flowers.length ? MINT : PAPER, 'left')
   if (state.mode !== 'creative') return
   const zoom = state.camera.zoom || 1
   for (const f of flowers) {
@@ -261,6 +268,7 @@ function drawFlowerProgress(ctx, state) {
 let cardLevel = null
 let cardUntil = 0
 const TITLES = ['LEVEL 1', 'LEVEL 2']
+const LEVEL_NAMES = ['THE GREY FOREST', "THE OWL'S TREE"]
 
 function drawLevelCard(ctx, state) {
   if (cardLevel === null) cardLevel = state.level ?? 0
@@ -276,7 +284,8 @@ function drawLevelCard(ctx, state) {
   ctx.fillRect(0, 0, W, H)
   text(ctx, TITLES[cardLevel] ?? `LEVEL ${cardLevel + 1}`, W / 2 + 3, 208 + 3, 30, '#070d2c')
   text(ctx, TITLES[cardLevel] ?? `LEVEL ${cardLevel + 1}`, W / 2, 208, 30, GOLD)
-  if (state.levelName) text(ctx, state.levelName.toUpperCase(), W / 2, 262, 12, MINT)
+  const name = state.levelName ?? LEVEL_NAMES[cardLevel]
+  if (name) text(ctx, name.toUpperCase(), W / 2, 262, 12, MINT)
   ctx.globalAlpha = 1
 }
 
