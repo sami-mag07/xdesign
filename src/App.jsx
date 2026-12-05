@@ -56,8 +56,19 @@ function unlockSound() {
   unlockCRTSound()
 }
 
+function sameOriginVideo() {
+  const value = new URLSearchParams(window.location.search).get('video')
+  if (!value) return null
+  try {
+    const url = new URL(value, window.location.origin)
+    return url.origin === window.location.origin ? url.pathname + url.search : null
+  } catch {
+    return null
+  }
+}
+
 export default function App() {
-  const [videoSrc, setVideoSrc] = useState(() => new URLSearchParams(window.location.search).get('video'))
+  const [videoSrc, setVideoSrc] = useState(sameOriginVideo)
   const [muted, setMuted] = useState(true)
   // The set starts off: Watch TV (or the power button) switches it on
   const [tvOn, setTvOn] = useState(false)

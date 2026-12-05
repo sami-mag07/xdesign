@@ -125,7 +125,7 @@ export default function TVControls({
         Highlight the team and partners
       </button>
 
-      {channel === 'video' && <p className="tvc-note">Drop a video file on the page, or open the app with ?video=&lt;url&gt;, to play it here.</p>}
+      {channel === 'video' && <p className="tvc-note">Drop a video file on the page, or open the app with ?video=/news/&lt;file&gt;.mp4, to play it here.</p>}
     </aside>
   )
 }
