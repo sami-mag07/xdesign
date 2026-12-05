@@ -616,7 +616,8 @@ function createScene(level) {
     if (level.tree) {
       const energy = level.buds?.length && grown.length ? grown.reduce((n, g) => n + clamp(g.growth ?? 0, 0, 1), 0) / grown.length : 1
       const height = treeHeight(level)
-      const open = level.bucket ? [[level.bucket.x - 130, level.bucket.x + 60]] : []
+      const perch = [...level.solids.filter(q => q.oneWay), ...grown].sort((a, b) => a.y - b.y)[0]
+      const open = [perch ? [perch.x, perch.x + perch.w] : null, level.bucket ? [level.bucket.x - 130, level.bucket.x + 60] : null].filter(Boolean)
       const roof = tall ? { from: -60, to: worldW + 60, y: 12, open } : null
       bigTree(ctx, theme, level.tree.x, level.tree.y + 12, height, 1 - ease(energy), roof)
     }

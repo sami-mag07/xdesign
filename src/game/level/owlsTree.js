@@ -20,7 +20,7 @@ const DOOR = cell(3, 28, 2, 2)
 const OWL = { x: 32 * G, y: TOP - 72 }
 const VACUUM = { x: OWL.x - 8, y: TOP - G }
 const GATE = 30 * G
-const SKY = { x: VACUUM.x + 20, y: TOP - 9 * G }
+const SKY = { x: VACUUM.x + 20, y: TOP - 6 * G }
 
 export const owlsTree = {
   id: 'owls-tree',
@@ -55,14 +55,14 @@ export const owlsTree = {
     {
       id: 'morning',
       at: 0,
-      until: 8,
+      until: 11,
       script: [
         { t: 0, lock: true, visible: false, mood: 'neutral', palette: true, dark: { to: 1, for: 0 } },
         { t: 0, owl: { path: [{ t: 0, ...OWL }], mood: 'smug' } },
-        { t: 0.1, dark: { to: 0, for: 2 } },
-        { t: 2.2, visible: true },
-        { t: 2.8, camera: { x: 18 * G, y: TOP - 8 * G, for: 2.6 } },
-        { t: 7.6, lock: false },
+        { t: 0, camera: { look: { x: OWL.x + 32, y: OWL.y + 36 }, zoom: 1, for: 6 } },
+        { t: 3.2, dark: { to: 0, for: 1.4 } },
+        { t: 10, visible: true },
+        { t: 10.8, lock: false },
       ],
     },
     {
@@ -71,7 +71,7 @@ export const owlsTree = {
       until: 68,
       done: { reach: { x: 25 * G, y: TOP - 2 * G, w: 4 * G, h: 2 * G } },
       script: [
-        { t: 0, creative: { zoom: 1 }, sign: { x: 14 * G, y: GROUND - 4 * G, key: 'V' } },
+        { t: 0, creative: { zoom: 1 }, camera: { zoom: 1 }, sign: { x: 14 * G, y: GROUND - 4 * G, key: 'V' } },
         { t: 0, hint: { text: 'Paint a bud to wake a branch.', until: 'creative' } },
         { t: 0.2, bubble: { who: 'player', text: 'The tree looks so tired.', for: 2.1 } },
       ],
@@ -84,6 +84,7 @@ export const owlsTree = {
       script: [
         { t: 0, lock: true, creative: false, gate: GATE, sign: null, owl: { mood: 'smug' } },
         { t: 0.2, bubble: { who: 'owl', text: 'You climbed all this way for nothing.', for: 3.5 } },
+        { t: 0.2, camera: { look: { x: OWL.x + 32, y: OWL.y + 20 }, zoom: 1.4, for: 3.5 } },
         { t: 3.8, owl: { mood: 'angry', vacuum: true }, mood: 'sad', emit: { type: 'pull', x: OWL.x, y: OWL.y + 36 } },
         { t: 3.8, camera: { zoom: 1.5, for: 2.4 }, shake: { for: 2.4, strength: 5 } },
         { t: 6.4, lock: false, creative: { zoom: 1.3 }, sign: { x: OWL.x, y: OWL.y - G, key: 'V' } },
@@ -97,13 +98,15 @@ export const owlsTree = {
       script: [
         { t: 0, lock: true, creative: false, sign: null, gate: null, mood: 'neutral', owl: { mood: 'scared', vacuum: false } },
         { t: 0.1, bubble: { who: 'owl', text: "...Oh. That's what it feels like.", for: 5 } },
+        { t: 0.1, camera: { look: { x: OWL.x + 32, y: OWL.y + 20 }, zoom: 1.4, for: 5 } },
         { t: 0.2, shake: { for: 2.5, strength: 2 } },
         { t: 2.7, shake: { for: 2.5, strength: 4 } },
+        { t: 5.2, camera: { look: { x: SKY.x, y: TOP - 3 * G }, zoom: 1.2, for: 4 } },
         { t: 5.2, emit: { type: 'pop', x: VACUUM.x + 20, y: VACUUM.y }, rise: { for: 1.2 }, shake: { for: 1.2, strength: 6 } },
         { t: 6.4, burst: SKY, shake: { for: 0.9, strength: 10 }, dark: { to: 1, for: 0.15 } },
         { t: 6.6, flood: { for: 2.5 }, mood: 'happy', dark: { to: 0, for: 1.2 } },
         { t: 7.1, emit: { type: 'dance', x: OWL.x, y: TOP } },
-        { t: 9.2, lock: false },
+        { t: 9.2, lock: false, camera: { zoom: 1.4 } },
         { t: 9.6, hint: { text: 'THE END', until: 'forever' } },
       ],
     },
