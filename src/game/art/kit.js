@@ -506,7 +506,7 @@ export function buildOverlay(w, h) {
 
 export function buildStamp(size = 64) {
   const c = makeCanvas(size, size)
-  const ctx = c.getContext('2d')
+  const ctx = c.getContext('2d', { willReadFrequently: true })
   const h = size / 2
   const g = ctx.createRadialGradient(h, h, 0, h, h, h)
   g.addColorStop(0, 'rgba(0,0,0,1)')
@@ -558,9 +558,9 @@ export function createMatte(w, h) {
   const work = makeCanvas(w, h)
   const wctx = work.getContext('2d', { willReadFrequently: true })
   const matte = makeCanvas(w, h)
-  const mctx = matte.getContext('2d')
+  const mctx = matte.getContext('2d', { willReadFrequently: true })
   const seam = makeCanvas(w, h)
-  const sctx = seam.getContext('2d')
+  const sctx = seam.getContext('2d', { willReadFrequently: true })
   const mImg = mctx.createImageData(w, h)
   const sImg = sctx.createImageData(w, h)
   const m32 = new Uint32Array(mImg.data.buffer)
@@ -570,7 +570,7 @@ export function createMatte(w, h) {
   const SHARP = 9
   const BAND = 30
 
-  return {
+  const api = {
     work,
     ctx: wctx,
     matte,
@@ -608,4 +608,16 @@ export function createMatte(w, h) {
       return any
     },
   }
+
+  const ramp = wctx.createLinearGradient(0, 0, w, 0)
+  ramp.addColorStop(0, 'rgba(0,0,0,0)')
+  ramp.addColorStop(0.3, 'rgba(0,0,0,0)')
+  ramp.addColorStop(0.7, 'rgba(0,0,0,1)')
+  ramp.addColorStop(1, 'rgba(0,0,0,1)')
+  wctx.fillStyle = ramp
+  wctx.fillRect(0, 0, w, h)
+  for (let i = 0; i < 6; i++) api.resolve(i * 37, i * 53)
+  wctx.clearRect(0, 0, w, h)
+  api.resolve(0, 0)
+  return api
 }

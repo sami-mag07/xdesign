@@ -10,6 +10,7 @@ const MASK_SCALE = 4
 const DRIFT = { sky: 0.08, far: 0.25, books: 0.5, front: 1.45 }
 const FLOOD_TIME = 2
 const END_FLOOD_TIME = 3
+const POP_TIME = 0.45
 const DRAIN_REACH = 900
 const SPLASH = [PAL.coral, PAL.amber, PAL.sage, PAL.cream]
 
@@ -134,7 +135,7 @@ export function createRenderer({ level }) {
   const fctx = frame.getContext('2d')
 
   const mask = makeCanvas(Math.ceil(worldW / MASK_SCALE) + 2, Math.ceil(worldH / MASK_SCALE) + 2)
-  const mctx = mask.getContext('2d')
+  const mctx = mask.getContext('2d', { willReadFrequently: true })
   mctx.setTransform(1 / MASK_SCALE, 0, 0, 1 / MASK_SCALE, 0, 0)
   mctx.fillStyle = '#000'
 
@@ -147,6 +148,12 @@ export function createRenderer({ level }) {
   const drops = []
   const noise = rng(77)
 
+  matte.ctx.drawImage(mask, 0, 0)
+  matte.resolve(0, 0)
+  fctx.drawImage(matte.matte, 0, 0)
+  fctx.drawImage(matte.seam, 0, 0)
+
+  const pops = new Map()
   const clearMask = () => mctx.clearRect(-8, -8, worldW + 16, worldH + 16)
   const fillMask = () => mctx.fillRect(-8, -8, worldW + 16, worldH + 16)
 
@@ -204,6 +211,12 @@ export function createRenderer({ level }) {
       for (let i = 0; i < n; i++) {
         const dir = i % 2 ? 1 : -1
         drops.push({ x: event.x + dir * 8, y: event.y - 2, vx: dir * (30 + noise() * 50), vy: -20 - noise() * 30, life: 0, max: 0.3 + noise() * 0.2, r: 2.5 + noise() * 2.5, tone: PAL.cream, pull: null, dust: true })
+      }
+    } else if (event.type === 'return') {
+      pops.set(event.id, state.time)
+      for (let i = 0; i < 6; i++) {
+        const dir = i % 2 ? 1 : -1
+        drops.push({ x: event.x + dir * (6 + noise() * 12), y: event.y - 3, vx: dir * (20 + noise() * 40), vy: -12 - noise() * 22, life: 0, max: 0.45 + noise() * 0.25, r: 3 + noise() * 3, tone: PAL.cream, pull: null, dust: true })
       }
     } else if (event.type === 'respawn') {
       burst(event.x, event.y - 10, 8, 120)
@@ -297,7 +310,20 @@ export function createRenderer({ level }) {
     ctx.save()
     ctx.translate(-camX, -camY)
     for (const b of state.bodies) {
-      if (b.x + b.w > camX - 8 && b.x < camX + VIEW_W + 8) drawBody(ctx, set.theme, b)
+      if (b.x + b.w < camX - 8 || b.x > camX + VIEW_W + 8) continue
+      const since = pops.has(b.id) ? state.time - pops.get(b.id) : 1
+      if (since >= POP_TIME) {
+        drawBody(ctx, set.theme, b)
+        continue
+      }
+      const k = since / POP_TIME
+      const scale = 1 - 0.45 * Math.exp(-5 * k) * Math.cos(k * Math.PI * 2.5)
+      ctx.save()
+      ctx.translate(b.x + b.w / 2, b.y + b.h)
+      ctx.scale(scale, scale)
+      ctx.translate(-b.x - b.w / 2, -b.y - b.h)
+      drawBody(ctx, set.theme, b)
+      ctx.restore()
     }
     ctx.restore()
   }
