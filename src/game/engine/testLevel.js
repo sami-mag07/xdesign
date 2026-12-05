@@ -4,18 +4,18 @@ const cell = (cx, cy, cw, ch) => ({ x: cx * G, y: cy * G, w: cw * G, h: ch * G }
 export const testLevel = {
   width: 50 * G,
   height: 486,
-  spawn: { x: 3 * G, y: 13 * G - 30 },
+  spawn: { x: 3 * G, y: 12 * G - 30 },
   solids: [
-    cell(0, 13, 22, 3),
-    cell(25, 13, 25, 3),
-    cell(14, 12, 3, 1),
-    cell(34, 10, 6, 3),
+    cell(0, 12, 22, 4),
+    cell(25, 12, 25, 4),
+    cell(14, 10, 3, 2),
+    cell(34, 9, 6, 3),
   ],
   bodies: [
-    { id: 'crateA', kind: 'crate', x: 8 * G, y: 12 * G, w: G, h: G },
-    { id: 'crateB', kind: 'crate', x: 29 * G, y: 12 * G, w: G, h: G },
+    { id: 'crateA', kind: 'crate', x: 8 * G, y: 11 * G, w: G, h: G },
+    { id: 'crateB', kind: 'crate', x: 29 * G, y: 11 * G, w: G, h: G },
   ],
-  pots: [{ id: 'pot1', x: 37 * G, y: 9 * G }],
+  pots: [{ id: 'pot1', x: 37 * G, y: 8 * G }],
   zones: [],
   intro: {
     duration: 10,

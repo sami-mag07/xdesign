@@ -762,6 +762,7 @@ function cameraChecks() {
 }
 
 function playthrough() {
+  const FLOOR = 384
   const steps = [
     { name: 'push the first crate to the step', keys: () => 'R', until: (s) => near(s.b[0].x, 416, 0.05), timeout: 10 },
     { name: 'over the crate and the step', keys: pulse('R', 'RJ'), until: (s) => s.p.x > 560 && standsAt(s, FLOOR), timeout: 8 },
