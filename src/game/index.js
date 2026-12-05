@@ -89,9 +89,8 @@ export function mountGame(container, options = {}) {
     const key = bubble ? `${bubble.who}:${bubble.text}` : null
     if (key === spoken) return
     spoken = key
-    voice?.pause()
-    voice = null
     if (!key || !heard || !voices[key]) return
+    voice?.pause()
     voice = new Audio(voices[key])
     voice.volume = 0.9
     voice.play().catch(() => {})
