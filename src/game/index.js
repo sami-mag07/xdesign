@@ -1,5 +1,6 @@
 import { createEngine } from './engine/index.js'
 import { testLevel } from './engine/testLevel.js'
+import { characters } from './characters.js'
 
 export const SCREEN = { width: 640, height: 486 }
 
@@ -13,8 +14,13 @@ const soundModule = optional(import.meta.glob('./sound/index.js', { eager: true 
 const KEYS = {
   left: ['ArrowLeft', 'a', 'A'],
   right: ['ArrowRight', 'd', 'D'],
+  up: ['ArrowUp', 'w', 'W'],
+  down: ['ArrowDown', 's', 'S'],
   jump: [' ', 'ArrowUp', 'w', 'W'],
   grab: ['Shift', 'x', 'X'],
+  creative: ['v', 'V'],
+  action: [' '],
+  start: ['Enter'],
 }
 const GAME_KEYS = new Set(Object.values(KEYS).flat())
 
@@ -28,7 +34,7 @@ function drawDebug(ctx, state, level) {
   for (const s of level.solids) ctx.fillRect(s.x, s.y, s.w, s.h)
   ctx.fillStyle = '#c98a4b'
   for (const b of state.bodies) ctx.fillRect(b.x, b.y, b.w, b.h)
-  for (const p of state.pots) {
+  for (const p of state.pots ?? []) {
     ctx.fillStyle = p.done ? '#e2725b' : '#9aa0ad'
     ctx.fillRect(p.x, p.y, 32, 32)
   }
@@ -44,7 +50,7 @@ function drawDebug(ctx, state, level) {
   ctx.restore()
   ctx.fillStyle = '#f3ead7'
   ctx.font = '12px monospace'
-  ctx.fillText(`${state.phase}  color ${state.color.toFixed(2)}  no renderer yet`, 12, 20)
+  ctx.fillText(`${state.beat ?? state.phase}  no renderer yet`, 12, 20)
 }
 
 export function mountGame(container) {
@@ -58,14 +64,39 @@ export function mountGame(container) {
   const params = new URLSearchParams(window.location.search)
   const lookOnly = params.has('look') && lookModule?.drawLookTest
   const level = params.has('testlevel') || !levelModule?.level ? testLevel : levelModule.level
-  const engine = createEngine({ level })
   const renderer = artModule?.createRenderer?.({ level })
+  const menu = { characters, index: 0, time: 0 }
+  let engine = null
+  const start = () => {
+    engine = createEngine({ level, character: characters[menu.index] })
+  }
+  if (!uiModule?.drawMenu || params.has('nomenu')) start()
+
+  let pointer = null
+  const point = (e) => {
+    const box = canvas.getBoundingClientRect()
+    return { x: ((e.clientX - box.left) / box.width) * SCREEN.width, y: ((e.clientY - box.top) / box.height) * SCREEN.height }
+  }
+  const move = (e) => (pointer = { ...point(e), down: pointer?.down ?? false })
+  const press = (e) => (pointer = { ...point(e), down: true })
+  const release = () => pointer && (pointer = { ...pointer, down: false })
+  const leave = () => (pointer = null)
+  canvas.addEventListener('pointermove', move)
+  canvas.addEventListener('pointerdown', press)
+  canvas.addEventListener('pointerup', release)
+  canvas.addEventListener('pointerleave', leave)
   const sound = soundModule?.createSound?.()
 
   const held = new Set()
   const down = (e) => {
     if (!GAME_KEYS.has(e.key)) return
     e.preventDefault()
+    if (!engine && !e.repeat) {
+      const n = characters.length
+      if (KEYS.left.includes(e.key)) menu.index = (menu.index + n - 1) % n
+      else if (KEYS.right.includes(e.key)) menu.index = (menu.index + 1) % n
+      else if (KEYS.start.includes(e.key) || e.key === ' ') start()
+    }
     held.add(e.key)
     sound?.setMuted(false)
   }
@@ -83,8 +114,21 @@ export function mountGame(container) {
     last = now
     if (lookOnly) {
       lookModule.drawLookTest(ctx, now / 1000)
+    } else if (!engine) {
+      menu.time += dt
+      uiModule.drawMenu(ctx, menu)
     } else {
-      engine.update(dt, { left: pressed('left'), right: pressed('right'), jump: pressed('jump'), grab: pressed('grab') })
+      engine.update(dt, {
+        left: pressed('left'),
+        right: pressed('right'),
+        up: pressed('up'),
+        down: pressed('down'),
+        jump: pressed('jump'),
+        grab: pressed('grab'),
+        creative: pressed('creative'),
+        action: pressed('action'),
+        pointer,
+      })
       const { state } = engine
       if (renderer) renderer.draw(ctx, state)
       else drawDebug(ctx, state, level)
