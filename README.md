@@ -56,6 +56,46 @@ The contract is one function in `src/game/index.js`: `mountGame(container)` puts
 
 The character and the world are our own. Other games are a reference for pacing and mechanics, not a source for characters, art or levels.
 
+### The level
+
+One level, two minutes, because the pitch is two minutes long.
+
+1. Intro, about 10 seconds: the world is in colour, a villain pulls the colour out of it, everything turns grey.
+2. Play, about 100 seconds: the figure hops through the grey world and paints it again. Where it hops, colour comes back in a trail. Three paint pots sit behind small push puzzles, each one floods its part of the world with colour.
+3. End, about 10 seconds: the third pot brings the whole world back, the villain leaves.
+
+The feel is a calm puzzle platformer: hop, push and pull objects to build a way, no enemies to fight, no timer on screen, no way to die. Falling puts the figure back on the last safe ground.
+
+### How the three parts fit
+
+World units are pixels, y points down, the viewport is 640 by 486, the level is about 4200 wide. The grid for level data is 32.
+
+The engine owns one state object and hands it to the others every frame:
+
+```js
+state = {
+  time,
+  phase,
+  player: { x, y, vx, vy, onGround, facing, squash, pushing },
+  bodies: [{ id, kind, x, y, w, h }],
+  pots: [{ id, x, y, done }],
+  villain: { x, y, visible },
+  camera: { x, y },
+  color,
+  events: [{ type, x, y, r, id }],
+}
+```
+
+`phase` is `intro`, `play` or `end`. `color` goes from 0 to 1 and is the share of the world that is painted. `events` holds what happened in this frame and is emptied by the engine after drawing: `paint` with a position and radius, `pot` with the pot id, `land`, `hop`, `push`, `drain`.
+
+| Module | Exports |
+|---|---|
+| `src/game/engine/index.js` | `createEngine({ level })` returning `{ state, update(dt, input) }`, `input` is `{ left, right, jump, grab }` |
+| `src/game/level/index.js` | `level` with `width`, `height`, `spawn`, `solids`, `bodies`, `pots`, `zones`, `intro` |
+| `src/game/art/index.js` | `createRenderer({ level })` returning `{ draw(ctx, state) }`, it keeps the paint mask itself and fills it from the `paint` and `pot` events |
+| `src/game/ui/index.js` | `drawHud(ctx, state)` |
+| `src/game/sound/index.js` | `createSound()` returning `{ handle(events), setMuted(muted) }` |
+
 Folders, one owner each:
 
 | Folder | Owner | What goes in |

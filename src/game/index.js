@@ -1,5 +1,7 @@
 export const SCREEN = { width: 640, height: 486 }
 
+const lookTests = import.meta.glob('./art/lookTest.js')
+
 export function mountGame(container) {
   const canvas = document.createElement('canvas')
   canvas.width = SCREEN.width
@@ -21,9 +23,17 @@ export function mountGame(container) {
   let last = performance.now()
   let frame
 
+  let lookTest
+  lookTests['./art/lookTest.js']?.().then((m) => (lookTest = m.drawLookTest))
+
   const tick = (now) => {
     const dt = Math.min((now - last) / 1000, 0.05)
     last = now
+    if (lookTest) {
+      lookTest(ctx, now / 1000)
+      frame = requestAnimationFrame(tick)
+      return
+    }
     const speed = 220
     if (keys.has('ArrowLeft')) box.x -= speed * dt
     if (keys.has('ArrowRight')) box.x += speed * dt
