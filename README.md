@@ -2,11 +2,13 @@
 
 ### ▶ Play it in your browser: **https://malek1414.github.io/imaginate/**
 
-Laptops, iPads and phones. On an iPad: Share › Add to Home Screen to play full screen. The version before it: https://malek1414.github.io/imaginate/v1/
+<img src="docs/imaginate-qr.png" alt="QR code to https://malek1414.github.io/imaginate/" width="200" align="right" />
+
+Scan to play on your phone. Laptops, iPads and phones: phones go straight into the game (turn the phone sideways), iPads and laptops get the 3D bedroom. On an iPad or iPhone: Share › Add to Home Screen to play full screen. The version before it: https://malek1414.github.io/imaginate/v1/
 
 The owl took the colours. Paint them back: draw a crane, ramps and bridges, and play it on the TV in a 3D bedroom. Five levels and five sponsor figures with superpowers (Lovable, Figma, Superchat, Langdock, ElevenLabs). Made at the XDesign Hackathon, Berlin 2026, by team u.create.
 
-The playable version is built from branch [`ipad/touch-room`](https://github.com/sami-mag07/xdesign/tree/ipad/touch-room) (tag `colour-energy-v1`, PR #3). How to host it yourself: [`docs/HOSTING.md`](https://github.com/sami-mag07/xdesign/blob/ipad/touch-room/docs/HOSTING.md).
+The playable version is built from branch [`ipad/touch-room`](https://github.com/sami-mag07/xdesign/tree/ipad/touch-room) (tag `colour-energy-v2`, PR #3). How to host it yourself: [`docs/HOSTING.md`](https://github.com/sami-mag07/xdesign/blob/ipad/touch-room/docs/HOSTING.md).
 
 ---
 
