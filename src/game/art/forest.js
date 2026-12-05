@@ -1,4 +1,4 @@
-import { PAL, TONE, SKY_DAY, mix, css, fill, face, poly, box, disc, turn, solid, SUN, cloud } from './kit.js'
+import { PAL, TONE, SKY_DAY, MOON, mix, css, fill, face, poly, box, disc, turn, solid, SUN, cloud } from './kit.js'
 
 export const FLOWER_TONES = [PAL.coral, PAL.mustard, PAL.pink, PAL.violet, PAL.blue, PAL.cream]
 export const HILL_FAR = mix(PAL.mist, PAL.skyLight, 0.6)
@@ -29,7 +29,7 @@ export function sky(ctx, th, width, height, r) {
   ctx.lineTo(width, height)
   ctx.closePath()
   ctx.fill()
-  for (let x = 110; x < width; x += 760) fill(ctx, disc(x, 84, 44), tint(tones.orb))
+  if (tones.orb) for (let x = 110; x < width; x += 760) fill(ctx, disc(x, 84, 44), tint(tones.orb))
   for (let x = 250 + r() * 60; x < width; x += 230 + r() * 150) cloud(ctx, { ink: tint }, x, 40 + r() * 90, 130 + r() * 90, tones.cloud)
 }
 
@@ -101,13 +101,14 @@ export function hut(ctx, th, x, base, w = 168, h = 112, glow = 0, doorAt = 0.24)
   fill(ctx, box(x + 6, base - h, w - 12, h + 4, 5), wall)
   ctx.fillStyle = css(dark)
   for (let i = 1; i < 4; i++) ctx.fillRect(x + 6, base - h + (h * i) / 4, w - 12, 2.5)
-  fill(ctx, poly([[x - 16, base - h + 6], [x + w + 16, base - h + 6], [x + w * 0.5, base - h - 70]], 8), th.ink(mix(TONE.woodDark, PAL.ink, 0.35)))
+  const roof = poly([[x - 16, base - h + 6], [x + w + 16, base - h + 6], [x + w * 0.5, base - h - 70]], 8)
+  fill(ctx, roof, th.ink(mix(TONE.woodDark, PAL.ink, 0.35)))
+  if (th.moon) face(ctx, roof, 2.5, 3, MOON)
   const doorX = x + w * doorAt
   fill(ctx, archWindowPath(doorX - 17, base - 62, 34, 64), th.ink(mix(TONE.woodDark, PAL.ink, 0.45)))
   fill(ctx, disc(doorX + 9, base - 28, 2.4), th.ink(PAL.mustard))
   const winX = x + w * (1 - doorAt - 0.1 * Math.sign(0.5 - doorAt))
   const light = mix(th.ink([120, 150, 160]), [255, 214, 120], glow)
-  if (glow > 0) fill(ctx, disc(winX, base - 56, 34), [255, 214, 120], 0.2 * glow)
   fill(ctx, box(winX - 20, base - 76, 40, 40, 5), dark)
   fill(ctx, box(winX - 15, base - 71, 30, 30, 3), light)
   ctx.fillStyle = css(dark)
@@ -341,8 +342,7 @@ export function mushroom(ctx, th, x, base, size, cap = PAL.coral) {
   fill(ctx, disc(x + size * 0.18, base - size * 0.78, size * 0.07), th.ink(PAL.cream))
 }
 
-export function fern(ctx, x, base, size, lean) {
-  const tone = PAL.ink
+export function fern(ctx, x, base, size, lean, tone = PAL.ink) {
   for (const dir of [-1, 0, 1]) {
     const a = lean + dir * 0.52
     const len = size * (dir === 0 ? 1 : 0.78)
@@ -383,15 +383,15 @@ export function blades(ctx, x, base, size, count) {
   ctx.fill()
 }
 
-export function leafBranch(ctx, x, y, len, angle) {
+export function leafBranch(ctx, x, y, len, angle, tone = PAL.ink) {
   ctx.save()
   ctx.translate(x, y)
   ctx.rotate(angle)
-  stroke(ctx, PAL.ink, 5, c => {
+  stroke(ctx, tone, 5, c => {
     c.moveTo(0, 0)
     c.quadraticCurveTo(len * 0.5, len * 0.12, len, 0)
   })
-  ctx.fillStyle = css(PAL.ink)
+  ctx.fillStyle = css(tone)
   ctx.beginPath()
   for (let i = 1; i <= 6; i++) {
     const px = (len * i) / 6.4
@@ -458,7 +458,7 @@ export function cloudPlatform(ctx, th, x, y, w, h) {
   disc(x + w * 0.56, y + h * 0.2, h * 0.5)(ctx)
   disc(x + w * 0.78, y + h * 0.36, h * 0.36)(ctx)
   ctx.fill()
-  fill(ctx, box(x + 5, y + 1, w - 10, 4, 2), th.ink([246, 242, 255]))
+  fill(ctx, box(x + 5, y + 1, w - 10, 4, 2), th.moon ? MOON : th.ink([246, 242, 255]))
 }
 
 export function bucket(ctx, th, x, y, time = 0) {

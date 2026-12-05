@@ -1,5 +1,5 @@
 import {
-  PAL, TONE, SKY_MORNING, COLOUR, GREY_BACK, GREY_NEAR, GREY_PLAY, DUSK, NIGHT, NIGHT_GREY_BACK, NIGHT_GREY_NEAR, NIGHT_GREY_PLAY, blend,
+  PAL, TONE, MOON, SKY_MORNING, COLOUR, GREY_BACK, GREY_NEAR, GREY_PLAY, DUSK, NIGHT, NIGHT_GREY, blend,
   css, mix, rng, makeCanvas, fill, box, disc, ground, pile, crate, pawn, pawnShadow, buildOverlay, createMatte,
 } from './kit.js'
 import {
@@ -15,8 +15,11 @@ const SWAY = { far: 0.003, mid: 0.006, near: 0.008, front: 0.014 }
 const HORIZON = 392
 const STROKE_WIDTH = 9
 const HUT_BOX = { w: 168, h: 112 }
-const STARS = 46
-const FIREFLIES = 9
+const STARS = 24
+const FIREFLIES = 7
+const MIST = [150, 176, 226]
+const NIGHT_FRONT = [5, 7, 20]
+const WINDOW_LIGHT = [255, 214, 120]
 const LEAVES = 3
 const CLOSE_GAP = 2100
 const RISE_TONES = [PAL.coral, PAL.mustard, PAL.blue, PAL.pink, PAL.violet]
@@ -162,10 +165,10 @@ function createScene(level) {
   const span = Math.max(0, worldW - VIEW_W)
   const widthFor = drift => Math.ceil(VIEW_W + span * drift) + 2
 
-  const build = (back, near, play, skyTheme = back) => ({
+  const build = (back, near, play, skyTheme = back, mid = back) => ({
     sky: layerCanvas(widthFor(DRIFT.sky), VIEW_H, drawSkyLayer, skyTheme),
     far: layerCanvas(widthFor(DRIFT.far), VIEW_H, drawFarLayer, back),
-    mid: layerCanvas(widthFor(DRIFT.mid), VIEW_H, drawMidLayer, back),
+    mid: layerCanvas(widthFor(DRIFT.mid), VIEW_H, drawMidLayer, mid),
     near: layerCanvas(widthFor(DRIFT.near), VIEW_H, drawNearLayer, near),
     play: layerCanvas(worldW, worldH, (ctx, th) => drawPlay(ctx, th, level), play),
     theme: play,
@@ -176,14 +179,21 @@ function createScene(level) {
   const colour = build(COLOUR, COLOUR, COLOUR, morning ? { ...COLOUR, sky: SKY_MORNING } : COLOUR)
   const skyTone = morning ? SKY_MORNING.top : PAL.sky
   const front = layerCanvas(widthFor(DRIFT.front), VIEW_H, drawFrontLayer, COLOUR)
+  const frontNight = makeCanvas(front.width, front.height)
+  {
+    const fx = frontNight.getContext('2d')
+    fx.drawImage(front, 0, 0)
+    fx.globalCompositeOperation = 'source-in'
+    fx.fillStyle = css(NIGHT_FRONT)
+    fx.fillRect(0, 0, front.width, front.height)
+  }
   const shafts = layerCanvas(widthFor(DRIFT.mid), VIEW_H, drawShaftLayer, COLOUR)
-  const greySky = c => mix(c, GREY_BACK.ink(c), 0.4)
   let nightSets = null
   const nightSet = () => {
     if (!nightSets) {
       nightSets = {
-        grey: build(NIGHT_GREY_BACK, NIGHT_GREY_NEAR, NIGHT_GREY_PLAY, { ...NIGHT_GREY_BACK, greySky }),
-        colour: build(NIGHT, NIGHT, NIGHT),
+        grey: build(NIGHT_GREY.far, NIGHT_GREY.near, NIGHT_GREY.play, NIGHT_GREY.far, NIGHT_GREY.mid),
+        colour: build(NIGHT.far, NIGHT.near, NIGHT.play, NIGHT.far, NIGHT.mid),
         dusk: layerCanvas(widthFor(DRIFT.sky), VIEW_H, drawSkyLayer, DUSK),
       }
     }
@@ -193,7 +203,7 @@ function createScene(level) {
   const tall = worldH > VIEW_H
   const doorAt = level.door && level.door.x > HUT_BOX.w ? 0.76 : 0.24
   const hutBox = level.door ? { x: level.door.x + level.door.w / 2 - HUT_BOX.w * doorAt, base: level.door.y + level.door.h } : null
-  const stars = Array.from({ length: STARS }, (_, i) => ({ x: (i * 197.3) % (VIEW_W + 40), y: 8 + ((i * 83.7) % 210), r: 1 + (i % 3) * 0.6, phase: i * 1.7 }))
+  const stars = Array.from({ length: STARS }, (_, i) => ({ x: (i * 197.3) % (VIEW_W + 40), y: 8 + ((i * 83.7) % 190), r: i % 7 === 0 ? 2.4 : i % 3 === 0 ? 1.5 : 0.9, phase: i * 1.7 }))
   const overlay = buildOverlay(VIEW_W, VIEW_H)
   const matte = createMatte(VIEW_W, VIEW_H)
   const frame = makeCanvas(VIEW_W, VIEW_H)
@@ -458,20 +468,47 @@ function createScene(level) {
     if (night > 0.6) {
       const show = (night - 0.6) / 0.4
       for (const star of stars) {
-        ctx.fillStyle = css(PAL.cream, show * (0.6 + 0.3 * Math.sin(state.time * 1.1 + star.phase)))
+        ctx.fillStyle = css(MOON, show * (0.7 + 0.25 * Math.sin(state.time * 1.1 + star.phase)))
         ctx.beginPath()
         ctx.arc(star.x - ((camX * 0.02) % 40), star.y, star.r, 0, Math.PI * 2)
         ctx.fill()
       }
     }
+    if (night > 0.35) {
+      const up = ease(clamp((night - 0.35) / 0.4, 0, 1))
+      const mx = 452 - camX * 0.012
+      const my = 356 - 196 * up
+      fill(ctx, disc(mx, my, 76), MOON, 0.16)
+      fill(ctx, disc(mx, my, 54), MOON)
+      fill(ctx, disc(mx + 16, my - 12, 13), mix(MOON, MIST, 0.5))
+      fill(ctx, disc(mx - 20, my + 16, 8), mix(MOON, MIST, 0.5))
+    }
+    const mist = clamp((night - 0.55) / 0.25, 0, 1)
+    const haze = (top, thick, alpha, speed, phase) => {
+      if (mist <= 0) return
+      const base = top + (tall ? rise(0.3) : -camY)
+      ctx.fillStyle = css(MIST, alpha * mist)
+      ctx.beginPath()
+      for (let x = -20; x <= VIEW_W + 20; x += 20) {
+        const y = base + 9 * Math.sin((x + camX * 0.3 + state.time * speed) / 110 + phase) + 4 * Math.sin((x + camX * 0.3) / 41 + phase)
+        if (x === -20) ctx.moveTo(x, y)
+        else ctx.lineTo(x, y)
+      }
+      for (let x = VIEW_W + 20; x >= -20; x -= 20) ctx.lineTo(x, base + thick + 7 * Math.sin((x + camX * 0.3 - state.time * speed) / 140 + phase * 2))
+      ctx.closePath()
+      ctx.fill()
+    }
     back('far', DRIFT.far, SWAY.far, 0)
+    haze(286, 30, 0.34, 5, 0.6)
     back('mid', DRIFT.mid, SWAY.mid, 1.9)
     if (set === colour && night < 1) {
       ctx.globalAlpha = 1 - night
       ctx.drawImage(shafts, -camX * DRIFT.mid, -camY)
       ctx.globalAlpha = 1
     }
+    haze(336, 26, 0.26, -7, 2.1)
     back('near', DRIFT.near, SWAY.near, 3.4)
+    haze(370, 16, 0.2, 9, 4)
     ctx.save()
     ctx.translate(-camX, -camY)
     if (hutBox) hut(ctx, theme, hutBox.x, hutBox.base, HUT_BOX.w, HUT_BOX.h, level.night ? clamp(night * 1.6 - 0.3, 0, 1) : 0.5, doorAt)
@@ -481,6 +518,19 @@ function createScene(level) {
     ctx.fillRect(-VIEW_W, worldH - camY - 1, VIEW_W * 3, VIEW_H * 2)
     ctx.save()
     ctx.translate(-camX, -camY)
+    if (hutBox && level.night && night > 0.3) {
+      const glow = clamp(night * 1.6 - 0.3, 0, 1)
+      const wx = hutBox.x + HUT_BOX.w * (1 - doorAt - 0.1 * Math.sign(0.5 - doorAt))
+      const lean = doorAt > 0.5 ? -1 : 1
+      ctx.fillStyle = css(WINDOW_LIGHT, 0.3 * glow)
+      ctx.beginPath()
+      ctx.moveTo(wx - 15, hutBox.base - 41)
+      ctx.lineTo(wx + 15, hutBox.base - 41)
+      ctx.lineTo(wx + 15 + lean * 96 + 26, hutBox.base + 16)
+      ctx.lineTo(wx - 15 + lean * 96 - 26, hutBox.base + 16)
+      ctx.closePath()
+      ctx.fill()
+    }
     drawFlowers(ctx, theme, state, flowers, camX)
     for (const b of state.bodies ?? []) {
       if (b.held || b.x + b.w < camX - 300 || b.x > camX + VIEW_W + 300) continue
@@ -521,7 +571,7 @@ function createScene(level) {
     for (const b of state.bodies ?? []) {
       if (!b.movable || b.held) continue
       fill(ctx, box(b.x - 5, b.y - 5, b.w + 10, b.h + 10, 9), PAL.cream, pulse)
-      drawBody(ctx, b.kind === 'cloud' ? blend(COLOUR, NIGHT, clamp(state.night ?? 0, 0, 1)) : theme, b)
+      drawBody(ctx, b.kind === 'cloud' ? blend(COLOUR, NIGHT.near, clamp(state.night ?? 0, 0, 1) * 0.8) : theme, b)
     }
     drawFlowers(ctx, theme, state, flowers, state.camera.x - 40, true)
   }
@@ -599,7 +649,7 @@ function createScene(level) {
     }
 
     const night = clamp(state.night ?? 0, 0, 1)
-    const theme = cover === 'full' ? blend(COLOUR, NIGHT, night) : blend(GREY_PLAY, NIGHT_GREY_PLAY, night)
+    const theme = cover === 'full' ? blend(COLOUR, NIGHT.play, night) : blend(GREY_PLAY, NIGHT_GREY.play, night)
     const shown = player.visible !== false
     const px = player.x + player.w / 2
     const feet = player.y + player.h
@@ -608,7 +658,7 @@ function createScene(level) {
 
     ctx.save()
     ctx.translate(-camX, -camY)
-    const bright = blend(COLOUR, NIGHT, night)
+    const bright = blend(COLOUR, NIGHT.near, night * 0.8)
     for (const b of state.bodies ?? []) {
       if (b.kind === 'crane') drawCrane(ctx, bright, b, state)
       else if (b.kind === 'cloud' && !b.held) drawBody(ctx, bright, b)
@@ -620,7 +670,7 @@ function createScene(level) {
     }
 
     const floorY = player.onGround ? feet : groundBelow(state, px, feet)
-    if (shown && floorY < worldH + 100) pawnShadow(ctx, px, floorY, floorY - feet)
+    if (shown && floorY < worldH + 100) pawnShadow(ctx, px + night * 7, floorY, floorY - feet, 0.26 + night * 0.2, 1 + night * 0.7)
     const tilt = player.onGround ? 0 : clamp(player.vx / 200, -1, 1) * 0.08
     const facing = creative && cursor ? (cursor.x < px ? -1 : 1) : player.facing < 0 ? -1 : 1
     const squash = clamp(player.squash ?? 1, 0.5, 1.5)
@@ -634,8 +684,8 @@ function createScene(level) {
         const fx = camX + ((i * 173.1 + state.time * (6 + (i % 3) * 3)) % (VIEW_W + 60)) - 30
         const fy = camY + 250 + ((i * 61.3) % 120) + Math.sin(state.time * 0.9 + i * 2.1) * 14
         const lit = show * (0.55 + 0.45 * Math.sin(state.time * 1.4 + i * 1.3))
-        fill(ctx, disc(fx, fy, 5.5), PAL.mustard, 0.22 * lit)
-        fill(ctx, disc(fx, fy, 2), [255, 236, 150], lit)
+        fill(ctx, disc(fx, fy, 5), MOON, 0.2 * lit)
+        fill(ctx, disc(fx, fy, 1.8), [226, 244, 236], lit)
       }
     }
 
@@ -702,15 +752,21 @@ function createScene(level) {
     ctx.save()
     ctx.transform(1, 0, lean, 1, -lean * (VIEW_H + frontY), 0)
     ctx.drawImage(front, -camX * DRIFT.front, frontY)
+    if (night > 0) {
+      ctx.globalAlpha = night
+      ctx.drawImage(frontNight, -camX * DRIFT.front, frontY)
+      ctx.globalAlpha = 1
+    }
+    const frontTone = mix(PAL.ink, NIGHT_FRONT, night)
     const first = Math.floor((camX * DRIFT.close - 400) / CLOSE_GAP)
     for (let k = first; k <= first + 1; k++) {
       const x = k * CLOSE_GAP + 900 + ((k * 577) % 500) - camX * DRIFT.close
       if (k < 0 || x < -460 || x > VIEW_W + 260) continue
       if (k % 2 === 0) {
-        fern(ctx, x, VIEW_H + 70 + frontY, 170, -0.3)
-        fern(ctx, x + 130, VIEW_H + 76 + frontY, 140, 0.34)
+        fern(ctx, x, VIEW_H + 70 + frontY, 170, -0.3, frontTone)
+        fern(ctx, x + 130, VIEW_H + 76 + frontY, 140, 0.34, frontTone)
       } else {
-        leafBranch(ctx, x, -20 + (tall ? 0 : -camY), 420, 0.5)
+        leafBranch(ctx, x, -20 + (tall ? 0 : -camY), 420, 0.5, frontTone)
       }
     }
     ctx.restore()
@@ -718,7 +774,7 @@ function createScene(level) {
       const lx = VIEW_W + 40 - ((state.time * (15 + i * 5) + i * 263) % (VIEW_W + 80))
       const ly = 90 + i * 95 + Math.sin(state.time * 0.7 + i * 2.2) * 34 + ((state.time * 5 + i * 40) % 60)
       const tone = cover === 'full' ? [PAL.mustard, PAL.coral, PAL.grass][i] : GREY_PLAY.ink(PAL.grass)
-      driftLeaf(ctx, lx, ly - camY * 0.2, Math.sin(state.time * 1.1 + i) * 0.9, night > 0 ? blend(COLOUR, NIGHT, night).ink(tone) : tone)
+      driftLeaf(ctx, lx, ly - camY * 0.2, Math.sin(state.time * 1.1 + i) * 0.9, night > 0 ? blend(COLOUR, NIGHT.near, night).ink(tone) : tone)
     }
 
     if (creative) {

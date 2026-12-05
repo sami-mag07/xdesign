@@ -33,7 +33,8 @@ const dusk = c => [c[0] * 0.42 + 8, c[1] * 0.5 + 16, c[2] * 0.62 + 48]
 export const SKY_DAY = { top: PAL.sky, low: PAL.skyLight, orb: mix(PAL.skyLight, PAL.cream, 0.7), cloud: PAL.cream }
 export const SKY_DUSK = { top: [240, 128, 110], low: [255, 186, 128], orb: [255, 226, 170], cloud: [255, 206, 170] }
 export const SKY_MORNING = { top: [232, 212, 236], low: [255, 238, 196], orb: [255, 250, 226], cloud: [255, 244, 232] }
-export const SKY_NIGHT = { top: [20, 28, 82], low: [42, 58, 126], orb: [236, 232, 214], cloud: [58, 74, 140] }
+export const SKY_NIGHT = { top: [34, 48, 112], low: [128, 150, 204], orb: null, cloud: [94, 118, 178] }
+export const MOON = [222, 234, 255]
 
 const plain = c => c
 const greyBack = c => drain(c, 30, 1)
@@ -45,15 +46,23 @@ export const GREY_BACK = { ink: greyBack, light: false, grey: true, sky: SKY_DAY
 export const GREY_NEAR = { ink: greyNear, light: false, grey: true, sky: SKY_DAY }
 export const GREY_PLAY = { ink: greyPlay, light: false, grey: true, sky: SKY_DAY }
 export const DUSK = { ink: plain, light: true, sky: SKY_DUSK }
-export const NIGHT = { ink: dusk, light: false, sky: SKY_NIGHT }
-export const NIGHT_GREY_BACK = { ink: c => dusk(greyBack(c)), light: false, grey: true, sky: SKY_NIGHT }
-export const NIGHT_GREY_NEAR = { ink: c => dusk(greyNear(c)), light: false, grey: true, sky: SKY_NIGHT }
-export const NIGHT_GREY_PLAY = { ink: c => dusk(greyPlay(c)), light: false, grey: true, sky: SKY_NIGHT }
+const tier = (lo, hi) => c => mix(lo, hi, Math.max(0, Math.min(1, (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 - 20) / 215)))
+const TIERS = {
+  far: tier([94, 118, 174], [130, 152, 202]),
+  mid: tier([52, 72, 130], [82, 104, 160]),
+  near: tier([26, 38, 84], [46, 62, 114]),
+  play: tier([10, 14, 36], [32, 42, 80]),
+}
+const hued = name => c => mix(TIERS[name](c), dusk(c), 0.4)
+const nightTheme = (ink, grey) => ({ ink, light: false, moon: true, grey, sky: SKY_NIGHT })
+
+export const NIGHT = { far: nightTheme(hued('far'), false), mid: nightTheme(hued('mid'), false), near: nightTheme(hued('near'), false), play: nightTheme(hued('play'), false) }
+export const NIGHT_GREY = { far: nightTheme(TIERS.far, true), mid: nightTheme(TIERS.mid, true), near: nightTheme(TIERS.near, true), play: nightTheme(TIERS.play, true) }
 
 export function blend(a, b, t) {
   if (t <= 0) return a
   if (t >= 1) return b
-  return { ink: c => mix(a.ink(c), b.ink(c), t), light: a.light && t < 0.5, grey: a.grey, sky: a.sky }
+  return { ink: c => mix(a.ink(c), b.ink(c), t), light: a.light && t < 0.5, moon: !!b.moon && t >= 0.5, grey: a.grey, sky: a.sky }
 }
 
 export const TONE = {
@@ -167,6 +176,7 @@ export function face(ctx, path, dx, dy, color) {
 export function solid(ctx, th, path, color, light = null) {
   fill(ctx, path, th.ink(color))
   if (th.light && light) face(ctx, path, light[0], light[1], warm(color))
+  else if (th.moon && light) face(ctx, path, light[0] * 0.8, light[1] * 0.8, MOON)
 }
 
 export const SUN = [2.5, 3]
@@ -249,6 +259,7 @@ export function pile(ctx, th, x, y, w, thick = 13, openLeft = false, openRight =
   band(upper, lower, th.ink(TONE.deckDark))
   band(upper, px => lower(px) - 3.5, th.ink(TONE.deck))
   if (th.light) band(upper, px => y + 3, TONE.deckLight)
+  else if (th.moon) band(upper, px => y + 2.5, MOON)
 }
 
 export function floor(ctx, th, x, y, w, h) {
@@ -275,11 +286,11 @@ const CHARACTERS = {
 
 const HEAD = disc(0, -36.5, 10)
 
-export function pawnShadow(ctx, x, y, lift = 0, alpha = 0.26) {
+export function pawnShadow(ctx, x, y, lift = 0, alpha = 0.26, long = 1) {
   const k = 1 - Math.min(1, lift / 80) * 0.55
   ctx.fillStyle = css(PAL.ink, alpha * k)
   ctx.beginPath()
-  ctx.ellipse(x, y + 1.5, 15 * k, 3.5 * k, 0, 0, Math.PI * 2)
+  ctx.ellipse(x, y + 1.5, 15 * k * long, 3.5 * k, 0, 0, Math.PI * 2)
   ctx.fill()
 }
 
