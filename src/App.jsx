@@ -185,16 +185,8 @@ export default function App() {
 
   useEffect(() => {
     if (opening !== 'intro') return
-    setChannel('logo')
-    setLogoTake((t) => t + 1)
-    if (!muted) playSting()
-    const timer = setTimeout(() => {
-      setOpening(null)
-      setChannel('show')
-      show.goStory(0)
-      show.setAuto(true)
-    }, INTRO_SECONDS * 1000)
-    return () => clearTimeout(timer)
+    setChannel('game')
+    setOpening(null)
     // runs once per opening; muted is read as it is when the intro starts
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opening])
