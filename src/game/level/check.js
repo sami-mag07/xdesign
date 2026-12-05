@@ -105,7 +105,7 @@ function analyse(level) {
   }
   const stuck = level.bodies.filter((b) => b.kind === 'crate' && !b.returns && !b.movable)
   if (stuck.length) notes.push(`${stuck.length} crates can be pushed and never return`)
-  const branches = level.solids.filter((s) => s.oneWay).sort((a, b) => b.y - a.y)
+  const branches = [...level.solids.filter((s) => s.oneWay), ...(level.buds ?? []).map((b) => b.branch)].sort((a, b) => b.y - a.y)
   const stands = level.solids.filter((s) => !s.oneWay)
   for (const b of branches) {
     const from = stands.find((o) => o.y > b.y && o.y - b.y <= REACH.ledge && Math.max(b.x - (o.x + o.w), o.x - (b.x + b.w)) <= REACH.ledge)
@@ -113,7 +113,7 @@ function analyse(level) {
     else if (b.w < 96) problems.push(`branch at ${b.x},${b.y} is narrower than 96`)
     stands.push(b)
   }
-  if (branches.length) notes.push(`${branches.length} branches, each one 64 above a neighbour, a fall always lands on a branch or the ground`)
+  if (branches.length) notes.push(`${branches.length} branches${level.buds?.length ? `, ${level.buds.length} of them sleep in buds` : ''}, each one 64 above a neighbour, a fall always lands on a branch or the ground`)
   const paints = level.beats.some((b) => b.id === 'energy')
   if (paints && (level.flowers.length < 4 || level.flowers.length > 10)) problems.push(`${level.flowers.length} flowers, expected 4 to 10`)
   if (level.flowers.length && !(level.palette?.length === 5 && level.palette.every((c) => /^#[0-9a-f]{6}$/i.test(c)))) problems.push('palette needs five hex colours')
@@ -155,7 +155,7 @@ function createBot(level) {
     name: `paint ${id}`,
     timeout: 8,
     keys: (s) => {
-      const f = s.flowers.find((o) => o.id === id)
+      const f = [...s.flowers, ...(s.buds ?? [])].find((o) => o.id === id)
       const cx = f.x + 16
       const cy = f.y + 16
       if (Math.abs(s.cursor.y - cy) > 6) return steer(s, s.cursor.x, cy)
@@ -166,7 +166,7 @@ function createBot(level) {
       const row = s.cursor.y < rowY - 1.5 ? 'D' : s.cursor.y > rowY + 1.5 ? 'U' : ''
       return `A${sweep > 0 ? 'R' : 'L'}${row}`
     },
-    until: (s) => s.flowers.find((o) => o.id === id).painted,
+    until: (s) => [...s.flowers, ...(s.buds ?? [])].find((o) => o.id === id).painted,
   })
 
   const scribble = (done, timeout = 20) => ({
@@ -231,7 +231,7 @@ function createBot(level) {
     { name: `lift the pen after ${what}`, timeout: 2, keys: () => '', until: (s, t) => t > 0.15 },
   ]
 
-  return { walk, paint, scribble, line, openCreative, closeCreative, moveCloud, tap }
+  return { walk, paint, scribble, line, steer, openCreative, closeCreative, moveCloud, tap }
 }
 
 function planGreyForest(level, bot, { clumsy }) {
@@ -294,48 +294,74 @@ function planGreyForest(level, bot, { clumsy }) {
   ]
 }
 
-function planOwlsTree(level, bot) {
-  const branches = level.solids.filter((s) => s.oneWay).sort((a, b) => b.y - a.y)
-  let target = branches[0]
-  let standing = 0
-  let leaping = false
-  let lastJump = false
-  const climb = (s) => {
-    const p = s.player
-    const feet = p.y + p.h
-    if (p.onGround) {
-      standing = feet
-      target = branches.find((b) => b.y < feet - 1) ?? target
+function route(level) {
+  const top = level.solids.filter((s) => s.oneWay).sort((a, b) => a.y - b.y)[0]
+  const ground = level.solids.find((s) => !s.oneWay)
+  const near = (a, b) => a.y - b.y === REACH.ledge && Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w)) <= REACH.ledge
+  const nodes = level.buds.map((b) => ({ id: b.id, ...b.branch }))
+  const search = (from, path) => {
+    if (near(from, top)) return path
+    let best = null
+    for (const n of nodes) {
+      if (path.includes(n) || !near(from, n)) continue
+      const found = search(n, [...path, n])
+      if (found && (!best || found.length < best.length)) best = found
     }
-    const cx = p.x + p.w / 2
-    const tx = Math.min(target.x + target.w / 2, target.x + 96)
-    const within = cx > target.x + 14 && cx < target.x + target.w - 14
-    const dir = cx < tx - 6 ? 'R' : cx > tx + 6 ? 'L' : ''
-    const close = Math.max(target.x - (p.x + p.w), p.x - (target.x + target.w), 0) <= 40
-    const ready = p.onGround || (p.vy > -230 && p.vy < 120 && Math.abs(feet - standing) < 16)
-    if (p.vy >= 0) leaping = false
-    const start = ready && close && !lastJump && !leaping
-    if (start) leaping = true
-    const jump = start || (leaping && p.vy < 0)
-    lastJump = jump
-    return `${within && !p.onGround ? '' : dir}${jump ? 'J' : ''}`
+    return best
   }
-  const top = branches[branches.length - 1]
+  return { top, path: search(ground, []) ?? [] }
+}
+
+function planOwlsTree(level, bot) {
+  const { top, path } = route(level)
+  let lastJump = false
+  let leaping = false
+  let standing = 0
+  const climbTo = (target) => ({
+    name: `jump up to the branch at ${target.x},${target.y}`,
+    timeout: 12,
+    keys: (s) => {
+      const p = s.player
+      const feet = p.y + p.h
+      if (p.onGround) standing = feet
+      const cx = p.x + p.w / 2
+      const tx = Math.min(target.x + target.w / 2, target.x + 96)
+      const within = cx > target.x + 14 && cx < target.x + target.w - 14
+      const dir = cx < tx - 6 ? 'R' : cx > tx + 6 ? 'L' : ''
+      const close = Math.max(target.x - (p.x + p.w), p.x - (target.x + target.w), 0) <= 40
+      const ready = p.onGround || (p.vy > -230 && p.vy < 120 && Math.abs(feet - standing) < 16)
+      if (p.vy >= 0) leaping = false
+      const start = ready && close && !lastJump && !leaping && feet > target.y + 1
+      if (start) leaping = true
+      const jump = start || (leaping && p.vy < 0)
+      lastJump = jump
+      return `${within && !p.onGround ? '' : dir}${jump ? 'J' : ''}`
+    },
+    until: (s) => s.player.onGround && Math.abs(s.player.y + s.player.h - target.y) < 1 && s.player.x + s.player.w > target.x && s.player.x < target.x + target.w,
+  })
+  const wake = (node) => [
+    bot.openCreative,
+    bot.paint(node.id),
+    bot.closeCreative,
+    { name: `wait for the branch of ${node.id}`, timeout: 5, keys: () => '', until: (s) => (s.branches.find((b) => b.id === node.id)?.growth ?? 0) >= 1 },
+    climbTo(node),
+  ]
+  const owlRow = (s, k) => s.owl.y + 14 + k * 22
+  const strokes = [0, 1, 2].flatMap((k) => [
+    { name: `move the brush to the owl, row ${k + 1}`, timeout: 10, keys: (s) => bot.steer(s, s.owl.x + 4, owlRow(s, k), 2.5), until: (s) => Math.abs(s.cursor.x - s.owl.x - 4) <= 2.5 && Math.abs(s.cursor.y - owlRow(s, k)) <= 2.5 },
+    { name: `paint the owl, row ${k + 1}`, timeout: 6, keys: () => 'AR', until: (s) => s.cursor.x >= s.owl.x + 60 || s.owl.painted },
+    { name: 'lift the brush', timeout: 2, keys: () => '', until: (s, t) => t > 0.15 },
+  ])
   return [
     { name: 'come out of the hut', timeout: 20, keys: () => '', until: (s) => s.beat === 'climb' && !s.locked },
-    { name: 'climb the tree', timeout: 90, keys: climb, until: (s) => s.player.onGround && Math.abs(s.player.y + s.player.h - top.y) < 1 },
-    { name: 'walk to the owl', timeout: 20, keys: (s) => (s.beat === 'owl' ? '' : 'R'), until: (s) => s.beat === 'owl' && s.drawing.active && !s.locked },
+    ...path.flatMap(wake),
+    climbTo(top),
+    { name: 'walk to the owl', timeout: 20, keys: (s) => (s.beat === 'owl' ? '' : 'R'), until: (s) => s.beat === 'owl' },
+    { name: 'listen to the owl', timeout: 20, keys: () => '', until: (s) => s.beat === 'owl' && !s.locked },
     bot.openCreative,
-    bot.scribble((s, t, seen) => seen.has('gift') || s.beat === 'colour'),
-    { name: 'wait for the bucket', timeout: 20, keys: () => '', until: (s) => s.bucket.visible && !s.locked },
-    { name: 'leave creative mode', timeout: 3, keys: (s, t) => (s.mode === 'creative' && t % 0.4 < 0.03 ? 'V' : ''), until: (s) => s.mode === 'play' },
-    {
-      name: 'grab the colour',
-      timeout: 20,
-      keys: (s) => (s.player.x + s.player.w / 2 < s.bucket.x + s.bucket.w / 2 ? 'R' : 'L'),
-      until: (s) => overlap(s.player, s.bucket),
-    },
-    { name: 'watch the burst', timeout: 30, keys: () => '', until: (s) => s.finished || s.beat === 'done' },
+    ...strokes,
+    { name: 'see the owl painted', timeout: 3, keys: () => '', until: (s, t, seen) => seen.has('owlPainted') },
+    { name: 'watch the burst', timeout: 40, keys: () => '', until: (s) => s.finished || s.beat === 'done' },
   ]
 }
 

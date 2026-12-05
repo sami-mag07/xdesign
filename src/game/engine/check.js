@@ -1787,6 +1787,41 @@ function drawnCloudChecks() {
   })
 }
 
+function restChecks() {
+  const level = {
+    ...makeLevel({
+      spawnX: 300,
+      bodies: [
+        { id: 'a', kind: 'plank', x: 500, y: FLOOR - 96, w: 32, h: 96 },
+        { id: 'b', kind: 'plank', x: 1400, y: FLOOR - 96, w: 32, h: 96 },
+      ],
+      buds: [{ id: 'spare', x: 380, y: FLOOR - 60, branch: { x: 360, y: FLOOR - 64, w: 96 } }],
+      beats: [
+        { id: 'planks', at: 0, until: 30, done: { clear: { x: 480, y: FLOOR - 128, w: 80, h: 128 }, after: 2.5 }, script: [{ t: 0, creative: true, palette: true, drawing: { x: 380, y: 100, w: 300, h: 200, rest: { x: 700, y: FLOOR } } }] },
+        { id: 'run', at: 30, until: 60, done: { clear: { x: 1380, y: FLOOR - 128, w: 80, h: 128 }, after: 2.5 }, script: [{ t: 0, gate: null, drawing: { x: 1250, y: 100, w: 300, h: 200 } }] },
+        { id: 'owl', at: 60, until: 90, done: { paintOwl: true }, script: [{ t: 0, drawing: null, owl: { path: [{ t: 0, x: 1300, y: FLOOR - 140 }] } }] },
+      ],
+    }),
+    plankRest: { x: 100, y: FLOOR },
+  }
+  const d = driver(level)
+  d.tick('', null, 20)
+  d.tap('V')
+  d.scribble(420, 150, 150, 4)
+  d.until((s) => s.beat === 'run', '', 12)
+  const first = { ...d.body('a') }
+  d.tap('V')
+  d.until((s) => s.player.x > 1150, 'R', 12)
+  d.tick('', null, 30)
+  d.tap('V')
+  d.scribble(1290, 150, 150, 4)
+  d.until((s) => s.beat === 'owl', '', 12)
+  const second = d.body('b')
+  check('crane rest: a rest spot on the drawing step wins, the level spot is the fallback, the crane works twice', near(first.x + first.w / 2, 748, 1) && near(second.x + second.w / 2, 148, 1) && d.body('a').x === first.x && d.count('crane') === 2 && d.state.bodies.filter((b) => b.kind === 'crane').length === 1, `first pile ${fmt(first.x + first.w / 2)}, second ${fmt(second.x + second.w / 2)}`)
+  d.at(396, FLOOR - 44, false, 30)
+  check('hint: the owl wins over spare buds while it can be painted', d.state.hint === 'PAINT THE OWL   V = BACK' && d.state.buds[0].painted === false, `${d.state.hint}`)
+}
+
 function groundAreaChecks() {
   const level = makeLevel({
     spawnX: 620,
@@ -1935,6 +1970,7 @@ creativeViewChecks()
 characterChecks()
 storyRun()
 await craneChecks()
+restChecks()
 groundAreaChecks()
 await drawnCloudChecks()
 budChecks()

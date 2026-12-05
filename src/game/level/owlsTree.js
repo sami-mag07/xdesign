@@ -1,17 +1,26 @@
 const G = 32
 const COLUMNS = 40
-const ROWS = 44
-const GROUND = 40 * G
+const ROWS = 34
+const GROUND = 30 * G
 const RISE = 2 * G
-const TOP = GROUND - 14 * RISE
+const TOP = GROUND - 9 * RISE
+const BRANCH = 4
+const TRUNK = 21.5
 const cell = (cx, cy, cw, ch) => ({ x: cx * G, y: cy * G, w: cw * G, h: ch * G })
-const branch = (cx, k, cw = 4) => ({ x: cx * G, y: GROUND - k * RISE, w: cw * G, h: 16, oneWay: true })
+const branch = (cx, k, cw = BRANCH) => ({ x: cx * G, y: GROUND - k * RISE, w: cw * G, h: 16, oneWay: true })
 
-const DOOR = cell(3, 38, 2, 2)
+const bud = (id, cx, k) => {
+  const grows = branch(cx, k)
+  const middle = cx + BRANCH / 2
+  const inner = middle < TRUNK - 1 ? grows.x + grows.w - G : middle > TRUNK + 1 ? grows.x : grows.x + grows.w / 2 - G / 2
+  return { id, x: inner, y: grows.y - G / 2, branch: { x: grows.x, y: grows.y, w: grows.w } }
+}
+
+const DOOR = cell(3, 28, 2, 2)
 const OWL = { x: 32 * G, y: TOP - 72 }
-const BUCKET = { x: 32.5 * G, y: TOP - G }
-const GATE = 31 * G
-const EASEL = { x: 24 * G, y: TOP - 6 * G, w: 6 * G, h: 4 * G }
+const VACUUM = { x: OWL.x - 8, y: TOP - G }
+const GATE = 30 * G
+const SKY = { x: VACUUM.x + 20, y: TOP - 9 * G }
 
 export const owlsTree = {
   id: 'owls-tree',
@@ -20,84 +29,81 @@ export const owlsTree = {
   height: ROWS * G,
   color: 0,
   spawn: { x: DOOR.x + 20, y: GROUND - 30 },
-  solids: [
-    cell(0, 40, COLUMNS, 4),
-    branch(9, 1),
-    branch(14, 2),
-    branch(19, 3),
-    branch(24, 4),
-    branch(19, 5),
-    branch(14, 6),
-    branch(19, 7),
-    branch(24, 8),
-    branch(19, 9),
-    branch(14, 10),
-    branch(9, 11),
-    branch(14, 12),
-    branch(19, 13),
-    branch(24, 14, 14),
-  ],
+  solids: [cell(0, 30, COLUMNS, 4), branch(24, 9, 14)],
   bodies: [],
   flowers: [],
+  buds: [
+    bud('budA', 14, 1),
+    bud('budB', 19, 2),
+    bud('budLow', 9, 2),
+    bud('budC', 24, 3),
+    bud('budD', 19, 4),
+    bud('budFar', 29, 4),
+    bud('budE', 14, 5),
+    bud('budF', 19, 6),
+    bud('budLeft', 9, 6),
+    bud('budG', 24, 7),
+    bud('budSide', 14, 7),
+    bud('budH', 19, 8),
+  ],
   palette: ['#e4572e', '#f2c14e', '#4f9d69', '#3d7ea6', '#a05cc5'],
   door: DOOR,
-  bucket: BUCKET,
-  tree: { x: 21.5 * G, y: GROUND },
+  bucket: VACUUM,
+  tree: { x: TRUNK * G, y: GROUND },
   lost: [],
   beats: [
     {
       id: 'morning',
       at: 0,
-      until: 6,
+      until: 8,
       script: [
         { t: 0, lock: true, visible: false, mood: 'neutral', palette: true, dark: { to: 1, for: 0 } },
         { t: 0, owl: { path: [{ t: 0, ...OWL }], mood: 'smug' } },
         { t: 0.1, dark: { to: 0, for: 2 } },
         { t: 2.2, visible: true },
-        { t: 3, bubble: { who: 'player', text: 'Still grey. The owl lives up there.', for: 2.8 } },
-        { t: 5.6, lock: false },
+        { t: 2.8, camera: { x: 18 * G, y: TOP - 8 * G, for: 2.6 } },
+        { t: 7.6, lock: false },
       ],
     },
     {
       id: 'climb',
-      at: 6,
-      until: 36,
-      done: { reach: { x: 25 * G, y: TOP - 2 * G, w: 5 * G, h: 2 * G } },
-      script: [{ t: 0.4, bubble: { who: 'hint', text: 'Jump up through the branches.', for: 5 } }],
+      at: 8,
+      until: 68,
+      done: { reach: { x: 25 * G, y: TOP - 2 * G, w: 4 * G, h: 2 * G } },
+      script: [
+        { t: 0, creative: { zoom: 1.2 }, sign: { x: 14 * G, y: GROUND - 4 * G, key: 'V' } },
+        { t: 0.2, bubble: { who: 'player', text: 'The tree looks so tired.', for: 3.4 } },
+        { t: 0.2, hint: { text: 'Paint a bud to wake a branch.', until: 'creative' } },
+      ],
     },
     {
       id: 'owl',
-      at: 36,
-      until: 56,
-      done: { gift: true, after: 0.8 },
+      at: 68,
+      until: 98,
+      done: { paintOwl: true },
       script: [
-        { t: 0, gate: GATE, creative: { zoom: 1.2 }, drawing: EASEL },
-        { t: 0, owl: { mood: 'scared' }, bubble: { who: 'owl', text: "Go on, laugh. I'm grey too.", for: 3.4 } },
-        { t: 3.6, bubble: { who: 'hint', text: 'Paint the owl a flower.' } },
+        { t: 0, lock: true, creative: false, gate: GATE, sign: null, owl: { mood: 'smug' } },
+        { t: 0.2, bubble: { who: 'owl', text: 'You climbed all this way for nothing.', for: 3.2 } },
+        { t: 3.6, owl: { mood: 'angry', vacuum: true }, mood: 'sad', emit: { type: 'pull', x: OWL.x, y: OWL.y + 36 } },
+        { t: 3.6, camera: { zoom: 1.5, for: 2.4 }, shake: { for: 2.4, strength: 5 } },
+        { t: 6.2, lock: false, creative: { zoom: 1.3 }, sign: { x: OWL.x, y: OWL.y - G, key: 'V' } },
+        { t: 6.2, hint: 'Paint the owl.' },
       ],
     },
     {
       id: 'colour',
-      at: 56,
-      until: 62,
-      done: { bucket: true },
+      at: 98,
+      until: 112,
       script: [
-        { t: 0, drawing: null, creative: false, owl: { mood: 'smug' } },
-        { t: 0.2, bubble: { who: 'owl', text: 'For me? ...Fine. Have your colour.', for: 2.6 } },
-        { t: 2.8, owl: { path: [{ t: 0, ...OWL }, { t: 1.6, x: 39 * G, y: TOP - 13 * G }] } },
-        { t: 3, bucket: true, gate: null },
-        { t: 4.6, owl: null },
-      ],
-    },
-    {
-      id: 'colour',
-      at: 62,
-      until: 70,
-      script: [
-        { t: 0, lock: true, creative: false, mood: 'happy', shake: { for: 1.4, strength: 6 }, rise: { for: 1.4 } },
-        { t: 1.4, burst: { x: BUCKET.x + 20, y: TOP - 9 * G }, shake: { for: 0.8, strength: 10 }, dark: { to: 1, for: 0.2 } },
-        { t: 1.7, flood: { for: 2.5 }, dark: { to: 0, for: 1.2 } },
-        { t: 6, lock: false },
+        { t: 0, lock: true, creative: false, sign: null, gate: null, mood: 'neutral', owl: { mood: 'scared', vacuum: false } },
+        { t: 0.1, bubble: { who: 'owl', text: "...Oh. That's what it feels like.", for: 2.6 } },
+        { t: 0.2, shake: { for: 1.5, strength: 3 } },
+        { t: 1.7, emit: { type: 'pop', x: VACUUM.x + 20, y: VACUUM.y }, rise: { for: 1.2 }, shake: { for: 1.2, strength: 6 } },
+        { t: 2.9, burst: SKY, shake: { for: 0.9, strength: 10 }, dark: { to: 1, for: 0.15 } },
+        { t: 3.1, flood: { for: 2.5 }, mood: 'happy', dark: { to: 0, for: 1.2 } },
+        { t: 3.6, emit: { type: 'dance', x: OWL.x, y: TOP } },
+        { t: 6.5, hint: { text: 'THE END', until: 'forever' } },
+        { t: 13, lock: false },
       ],
     },
   ],

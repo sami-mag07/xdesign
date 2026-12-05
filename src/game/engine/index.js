@@ -68,6 +68,7 @@ export const TUNING = {
   craneReturn: 0.6,
   craneSway: 0.12,
   craneArc: 70,
+  craneReach: 240,
   craneWidth: 120,
   craneHeight: 200,
   plankRestOffset: 120,
@@ -285,6 +286,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     owlVacuum: false,
     bubbleUntil: Infinity,
     idle: null,
+    plankRest: null,
     cam: null,
     camUntil: Infinity,
     camChanged: -10,
@@ -871,7 +873,10 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   }
 
   function startCrane() {
-    const planks = bodies.filter((b) => b.kind === 'plank' && !b.flight && !b.background)
+    const loose = bodies.filter((b) => b.kind === 'plank' && !b.flight && !b.background)
+    const area = state.drawing
+    const close = loose.filter((b) => Math.max(area.x - (b.x + b.w), 0, b.x - (area.x + area.w)) <= T.craneReach)
+    const planks = close.length > 0 ? close : loose
     if (planks.length === 0) return
     if (carried && carried.kind === 'plank') {
       carried.held = false
@@ -908,7 +913,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     }
     const thick = Math.min(...planks.map((b) => Math.min(b.w, b.h)))
     const long = Math.max(...planks.map((b) => Math.max(b.w, b.h)))
-    const rest = level.plankRest ?? { x: middle + side * T.plankRestOffset - long / 2, y: ground }
+    const rest = director.plankRest ?? level.plankRest ?? { x: middle + side * T.plankRestOffset - long / 2, y: ground }
     crane = {
       body,
       planks,
@@ -1359,6 +1364,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       if (step.drawing) {
         Object.assign(state.drawing, { active: true, x: step.drawing.x, y: step.drawing.y, w: step.drawing.w, h: step.drawing.h, becomes: step.drawing.becomes ?? null })
         drawingMax = step.drawing.max ?? T.cloudMax
+        director.plankRest = step.drawing.rest ?? null
       } else {
         state.drawing.active = false
         state.drawing.becomes = null
@@ -1490,6 +1496,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       return flower.distance === closest ? HINTS.openPaint : HINTS.openChange
     }
     if (carried) return withBack(carried.kind === 'cloud' ? HINTS.place : HINTS.aside)
+    if (owlPaint.active) return withBack(HINTS.owl)
     const point = { x: cursor.x, y: cursor.y, w: 0, h: 0 }
     const body = nearest(point, movable)
     const flower = nearest(point, grey)
