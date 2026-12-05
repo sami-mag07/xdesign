@@ -148,6 +148,24 @@ export function createSound() {
       hiss({ from: 2400, to: 300, seconds: 0.7, gain: 0.1, q: 0.7 })
       chime([9, 7, 8, 5, 6, 4], { gap: 0.05, seconds: 0.6, gain: 0.05, delay: 0.05 })
     },
+    door: (e) => (e.id === 'open' ? tone({ from: 180, to: 260, seconds: 0.22, gain: 0.05, type: 'triangle', attack: 0.06 }) : tone({ from: 120, to: 70, seconds: 0.12, gain: 0.1 })),
+    lights: () => tone({ from: 880, to: 440, seconds: 0.06, gain: 0.04, type: 'triangle' }),
+    cloud: () => {
+      hiss({ from: 500, to: 1100, seconds: 0.35, gain: 0.05, q: 0.7, attack: 0.12 })
+      chime([4, 6], { gap: 0.09, seconds: 0.3, gain: 0.05 })
+    },
+    drawn: () => chime([2, 4], { gap: 0.07, seconds: 0.2, gain: 0.05, type: 'triangle' }),
+    grow: () => {
+      tone({ from: 196, to: 392, seconds: 0.7, gain: 0.05, type: 'triangle', attack: 0.15 })
+      chime([3, 5, 7], { gap: 0.2, seconds: 0.3, gain: 0.04, delay: 0.1 })
+    },
+    owlPainted: () => chime([0, 2, 4, 5, 7, 9], { gap: 0.09, seconds: 0.5, gain: 0.06 }),
+    pull: () => hiss({ from: 300, to: 1800, seconds: 1.6, gain: 0.08, q: 1.2, attack: 0.5 }),
+    pop: () => {
+      tone({ from: 240, to: 60, seconds: 0.25, gain: 0.14 })
+      hiss({ from: 1800, to: 400, seconds: 0.3, gain: 0.08, q: 0.8 })
+    },
+    dance: () => chime([0, 2, 4, 5, 4, 5, 7, 9], { gap: 0.16, seconds: 0.3, gain: 0.05, type: 'triangle' }),
     respawn: () => chime([3, 0], { gap: 0.09, seconds: 0.16, gain: 0.05, type: 'triangle' }),
     return: () => chime([2, 4], { gap: 0.06, seconds: 0.14, gain: 0.04 }),
   }

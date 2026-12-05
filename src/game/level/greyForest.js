@@ -5,18 +5,21 @@ const cell = (cx, cy, cw, ch) => ({ x: cx * G, y: cy * G, w: cw * G, h: ch * G }
 const ground = (from, to) => cell(from, 12, to - from, DEPTH)
 const ledge = (from, to, steps = 1) => cell(from, 12 - 2 * steps, to - from, 2 * steps)
 
-const WIDTH = 104
+const WIDTH = 114
 const SPAWN = 6.5 * G
-const PLANKS = 22
-const GAP = { from: 60, to: 67 }
-const DOOR = cell(98, 10, 2, 2)
-const HUT_ZONE = 94 * G
+const PLANKS = 25
+const GAP = { from: 60, to: 73 }
+const WALL = { from: 79, to: 83 }
+const LOGS = 86
+const DOOR = cell(108, 10, 2, 2)
+const HUT_ZONE = 104 * G
 const CLOUD_HINT = 57 * G
-const CLOUD_TEXT = 'The gap is too wide.\nPress V and move the clouds.'
+const CRANE_BOX = (cx) => ({ x: cx * G - 200, y: FLOOR - 220, w: 200, h: 220 })
+const CLOUD_BOX = { x: (GAP.from - 1) * G, y: 5 * G, w: (GAP.to - GAP.from + 2) * G, h: 8 * G, becomes: 'cloud', max: 3 }
+const STEP_BOX = { x: (WALL.from - 6) * G, y: 5 * G, w: 6 * G, h: 7 * G, becomes: 'cloud', max: 3 }
 
 const flower = (id, x) => ({ id, x, y: FLOOR - G })
 const plank = (id, cx, tall) => ({ id, kind: 'plank', x: cx * G, y: FLOOR - tall * G, w: G, h: tall * G, pushable: false })
-const cloud = (id, cx, cy) => ({ id, kind: 'cloud', x: cx * G, y: cy * G, w: 3 * G, h: 24, movable: true })
 
 const owlAt = (x, y) => ({ x: x * G, y: y * G })
 const HOVER = owlAt(11, 4.5)
@@ -33,22 +36,22 @@ export const greyForest = {
   solids: [
     ground(0, 52),
     ground(54, GAP.from),
-    ground(GAP.to, 85),
-    ground(87, WIDTH),
+    ground(GAP.to, 95),
+    ground(97, WIDTH),
     ledge(33, 37),
     ledge(42, 48),
     ledge(45, 48, 2),
     ledge(56, 59),
-    ledge(73, 76),
-    ledge(76, 80, 2),
-    ledge(90, 94),
+    ledge(WALL.from, WALL.to, 2),
+    ledge(100, 104),
   ],
   bodies: [
     plank('plankA', PLANKS, 3),
     plank('plankB', PLANKS + 1, 4),
     plank('plankC', PLANKS + 2, 3),
-    cloud('cloudA', GAP.from - 1, 5),
-    cloud('cloudB', GAP.from + 4, 3),
+    plank('logA', LOGS, 3),
+    plank('logB', LOGS + 1, 4),
+    plank('logC', LOGS + 2, 3),
   ],
   flowers: [
     flower('flowerA', 64),
@@ -58,10 +61,10 @@ export const greyForest = {
     flower('flowerE', 560),
   ],
   palette: ['#e4572e', '#f2c14e', '#4f9d69', '#3d7ea6', '#a05cc5'],
-  night: { from: 34 * G, to: 90 * G },
+  night: { from: 34 * G, to: 100 * G },
   door: DOOR,
   perch: { x: PERCH.x - 16, y: PERCH.y + 72, w: 96 },
-  tree: { x: 101 * G, y: FLOOR },
+  tree: { x: 111 * G, y: FLOOR },
   lost: [],
   beats: [
     {
@@ -125,13 +128,13 @@ export const greyForest = {
       done: { clear: cell(PLANKS, 4, 3, 8), after: 0.8 },
       script: [
         { t: 0, lock: true, creative: false, mood: 'neutral', sign: null, gate: (PLANKS - 1) * G },
-        { t: 0, camera: { x: 6 * G, y: 0, for: 4.6 } },
-        { t: 0.2, owl: { path: [{ t: 0, ...owlAt(29, -3) }, { t: 1.1, ...owlAt(23.5, 2) }], mood: 'angry' } },
+        { t: 0, camera: { x: 8 * G, y: 0, for: 4.6 } },
+        { t: 0.2, owl: { path: [{ t: 0, ...owlAt(PLANKS + 7, -3) }, { t: 1.1, ...owlAt(PLANKS + 1.5, 2) }], mood: 'angry' } },
         { t: 1.3, bubble: { who: 'owl', text: 'Painting again? Not on my watch.', for: 2.8 } },
         { t: 2.2, throw: { ids: ['plankA', 'plankB', 'plankC'] } },
-        { t: 4.2, owl: { path: [{ t: 0, ...owlAt(23.5, 2) }, { t: 1.2, ...owlAt(33, -4) }] } },
-        { t: 4.6, lock: false, creative: true, gate: (PLANKS + 4) * G, sign: { x: (PLANKS - 2) * G, y: FLOOR - 4 * G, key: 'V' } },
-        { t: 4.6, drawing: { x: (PLANKS - 3) * G, y: 2 * G, w: 9 * G, h: 6 * G } },
+        { t: 4.2, owl: { path: [{ t: 0, ...owlAt(PLANKS + 1.5, 2) }, { t: 1.2, ...owlAt(PLANKS + 11, -4) }] } },
+        { t: 4.6, lock: false, creative: true, gate: (PLANKS + 4) * G, sign: { x: (PLANKS - 3) * G, y: FLOOR - 4 * G, key: 'V' } },
+        { t: 4.6, drawing: CRANE_BOX(PLANKS) },
         { t: 4.8, bubble: { who: 'hint', text: 'Too heavy? Draw a crane.' } },
         { t: 5.6, owl: null },
       ],
@@ -146,24 +149,81 @@ export const greyForest = {
     {
       id: 'run',
       at: 81,
-      until: 103,
-      done: { reach: HUT_ZONE },
-      script: [{ t: 0, sign: { x: (GAP.from - 2) * G, y: FLOOR - 4 * G, key: 'V' }, hint: { text: CLOUD_TEXT, until: 'creative' } }],
-    },
-    {
-      id: 'hut',
-      at: 103,
-      until: 107,
-      done: { enter: true },
-      script: [{ t: 0, sign: { x: DOOR.x + DOOR.w / 2 - 12, y: DOOR.y - 2 * G, key: 'UP' } }],
-    },
-    {
-      id: 'hut',
-      at: 107,
-      until: 113,
+      until: 101,
+      done: { reach: GAP.to * G + 8 },
       script: [
-        { t: 0, lock: true, creative: false, sign: null, palette: false, mood: 'neutral', dark: { to: 1, for: 1.6 } },
-        { t: 1.8, bubble: { who: 'player', text: 'Zzz', for: 3.6 } },
+        { t: 0, drawing: CLOUD_BOX, sign: { x: (GAP.from - 2) * G, y: FLOOR - 4 * G, key: 'V' } },
+        { t: 0, bubble: { who: 'player', text: 'Imagine a cloud could carry me...', for: 4 } },
+        { t: 0, hint: { text: 'Press V and draw a cloud.', until: 'creative' } },
+      ],
+    },
+    {
+      id: 'run',
+      at: 101,
+      until: 104,
+      done: { reach: (WALL.from - 5) * G },
+      script: [{ t: 0, sign: null }],
+    },
+    {
+      id: 'run',
+      at: 104,
+      until: 124,
+      done: { reach: WALL.from * G + 24 },
+      script: [
+        { t: 0, drawing: STEP_BOX, sign: { x: (WALL.from - 3) * G, y: FLOOR - 4 * G, key: 'V' } },
+        { t: 0, hint: { text: 'Too high to jump.\nPress V and draw a step.', until: 'creative' } },
+      ],
+    },
+    {
+      id: 'run',
+      at: 124,
+      until: 127.4,
+      script: [
+        { t: 0, sign: null, gate: (LOGS - 1) * G },
+        { t: 0, owl: { path: [{ t: 0, ...owlAt(LOGS + 10, -3) }, { t: 0.9, ...owlAt(LOGS + 1.5, 2) }], mood: 'angry' } },
+        { t: 1, throw: { ids: ['logA', 'logB', 'logC'] } },
+        { t: 2.2, owl: { path: [{ t: 0, ...owlAt(LOGS + 1.5, 2) }, { t: 1, ...owlAt(LOGS + 11, -4) }] } },
+        { t: 3.3, owl: null },
+      ],
+    },
+    {
+      id: 'run',
+      at: 127,
+      until: 147,
+      done: { clear: cell(LOGS, 4, 3, 8), after: 0.5 },
+      script: [
+        { t: 0, drawing: CRANE_BOX(LOGS), gate: (LOGS + 4) * G, sign: { x: (LOGS - 3) * G, y: FLOOR - 4 * G, key: 'V' } },
+        { t: 0, hint: { text: 'More logs.\nPress V and draw a crane.', until: 'creative' } },
+      ],
+    },
+    {
+      id: 'run',
+      at: 147,
+      until: 157,
+      done: { reach: HUT_ZONE },
+      script: [{ t: 0, drawing: null, gate: null, sign: null }],
+    },
+    {
+      id: 'hut',
+      at: 157,
+      until: 161,
+      done: { enter: true },
+      script: [
+        { t: 0, emit: { type: 'door', id: 'open', x: DOOR.x + DOOR.w / 2, y: DOOR.y + DOOR.h / 2 } },
+        { t: 0, sign: { x: DOOR.x + DOOR.w / 2 - 12, y: DOOR.y - 2 * G, key: 'UP' } },
+      ],
+    },
+    {
+      id: 'hut',
+      at: 161,
+      until: 168,
+      script: [
+        { t: 0, lock: true, creative: false, sign: null, palette: false, mood: 'neutral' },
+        { t: 0.5, emit: { type: 'door', id: 'closed', x: DOOR.x + DOOR.w / 2, y: DOOR.y + DOOR.h / 2 } },
+        { t: 1.3, emit: { type: 'lights', id: 'out', x: DOOR.x + DOOR.w / 2, y: DOOR.y } },
+        { t: 2.2, dark: { to: 1, for: 1.6 } },
+        { t: 3.2, bubble: { who: 'player', text: 'Zzz', for: 2.8 } },
+        { t: 6.5, next: true },
       ],
     },
   ],

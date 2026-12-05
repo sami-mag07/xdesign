@@ -38,6 +38,8 @@ function analyse(level) {
   if (offGrid.length) problems.push(`${offGrid.length} rectangles are off the 32 grid`)
   const columns = skyline(level)
   const clouds = level.bodies.filter((b) => b.kind === 'cloud' && b.movable)
+  const boxes = level.beats.flatMap((b) => b.script ?? []).map((step) => step.drawing).filter((d) => d?.becomes === 'cloud')
+  const drawn = (x0, x1) => boxes.filter((d) => d.x <= x0 && d.x + d.w >= x1).reduce((n, d) => Math.max(n, d.max ?? 1), 0)
   const cloudSpan = clouds.reduce((n, c) => n + c.w, 0)
   const start = Math.floor(level.spawn.x / G)
   const end = level.door ? Math.floor(level.door.x / G) : columns.length - 1
@@ -54,14 +56,22 @@ function analyse(level) {
       break
     }
     if (gap === 0) {
-      if (here - there > REACH.ledge) problems.push(`ledge of ${here - there} at x ${j * G} is too high`)
+      const steps = drawn(j * G - 96, j * G)
+      if (here - there > REACH.ledge * (1 + steps)) problems.push(`ledge of ${here - there} at x ${j * G} is too high`)
+      else if (here - there > REACH.ledge) notes.push(`ledge of ${here - there} at x ${j * G} needs a drawn cloud as a step, ${steps} may be drawn there`)
     } else if (gap <= REACH.gap) {
       if (here - there > 0) problems.push(`gap of ${gap} at x ${(i + 1) * G} lands on higher ground`)
     } else if (gap < REACH.cloudGap) {
       problems.push(`gap of ${gap} at x ${(i + 1) * G} is neither a jump nor a cloud gap`)
     } else {
       widest = Math.max(widest, gap)
-      if (cloudSpan + 2 * TUNING.playerWidth < gap) problems.push(`gap of ${gap} at x ${(i + 1) * G} is wider than the clouds can bridge`)
+      const count = drawn((i + 1) * G, j * G)
+      const narrow = count * 64 + (count + 1) * REACH.gap
+      const single = 128 + 2 * 123
+      if (count) {
+        if (narrow < gap) problems.push(`gap of ${gap} at x ${(i + 1) * G} cannot be bridged with ${count} drawn clouds of the smallest size`)
+        else notes.push(`cloud gap of ${gap} at x ${(i + 1) * G}, up to ${count} clouds may be drawn, ${gap > single ? 'one is not enough' : 'one cloud is enough'}`)
+      } else if (cloudSpan + 2 * TUNING.playerWidth < gap) problems.push(`gap of ${gap} at x ${(i + 1) * G} is wider than the clouds can bridge`)
       else notes.push(`cloud gap of ${gap} at x ${(i + 1) * G}, ${clouds.length} clouds of ${cloudSpan} in total`)
     }
     i = j
@@ -82,6 +92,16 @@ function analyse(level) {
     if (l === 0 && r === columns.length - 1) break
     if (left !== null && right !== null && columns[c] - left > REACH.ledge && columns[c] - right > REACH.ledge) problems.push(`pit without a way out at x ${l * G}`)
     c = r
+  }
+  let creative = false
+  for (const beat of level.beats) {
+    const steps = [...(beat.script ?? [])].sort((a, b) => (a.t ?? 0) - (b.t ?? 0))
+    if (beat.id === 'run' && !creative && !steps.some((step) => step.t === 0 && step.creative)) problems.push('creative mode is closed during the run, a fallen or misplaced cloud could not be fixed')
+    for (const step of steps) {
+      if (!('creative' in step)) continue
+      creative = Boolean(step.creative)
+      if (beat.id === 'run' && !creative) problems.push('a step closes creative mode during the run')
+    }
   }
   const stuck = level.bodies.filter((b) => b.kind === 'crate' && !b.returns && !b.movable)
   if (stuck.length) notes.push(`${stuck.length} crates can be pushed and never return`)
@@ -156,9 +176,10 @@ function createBot(level) {
       const d = s.drawing
       const cx = d.x + d.w / 2
       const cy = d.y + d.h / 2
-      if (Math.abs(s.cursor.y - cy) > 40 || Math.abs(s.cursor.x - cx) > d.w / 2 - 20) return steer(s, cx, cy, 10)
-      if (s.cursor.x > cx + 90) sweep = -1
-      if (s.cursor.x < cx - 90) sweep = 1
+      const reach = Math.min(90, d.w / 2 - 30)
+      if (Math.abs(s.cursor.y - cy) > 40 || Math.abs(s.cursor.x - cx) > d.w / 2 - 12) return steer(s, cx, cy, 10)
+      if (s.cursor.x > cx + reach) sweep = -1
+      if (s.cursor.x < cx - reach) sweep = 1
       const pen = t % 2.6 < 2.3 ? 'A' : ''
       return `${pen}${sweep > 0 ? 'R' : 'L'}`
     },
@@ -199,28 +220,37 @@ function createBot(level) {
     ]
   }
 
-  return { walk, paint, scribble, openCreative, closeCreative, moveCloud, tap }
+  const line = (what, x0, y, x1) => [
+    { name: `move the pen for ${what}`, timeout: 10, keys: (s) => steer(s, x0, y, 2.5), until: (s) => Math.abs(s.cursor.x - x0) <= 2.5 && Math.abs(s.cursor.y - y) <= 2.5 },
+    {
+      name: `draw ${what}`,
+      timeout: 6,
+      keys: (s) => `AR${s.cursor.y < y - 2 ? 'D' : s.cursor.y > y + 2 ? 'U' : ''}`,
+      until: (s) => s.cursor.x >= x1,
+    },
+    { name: `lift the pen after ${what}`, timeout: 2, keys: () => '', until: (s, t) => t > 0.15 },
+  ]
+
+  return { walk, paint, scribble, line, openCreative, closeCreative, moveCloud, tap }
 }
 
 function planGreyForest(level, bot, { clumsy }) {
   const columns = skyline(level)
   const floor = columns[Math.floor(level.spawn.x / G)]
-  const planks = level.bodies.filter((b) => b.kind === 'plank')
-  const plankLeft = Math.min(...planks.map((b) => b.x))
-  const clouds = level.bodies.filter((b) => b.kind === 'cloud')
-  let from = columns.findIndex((c, i) => c === null && columns.slice(i, i + 5).every((v) => v === null))
+  const from = columns.findIndex((c, i) => c === null && columns.slice(i, i + 5).every((v) => v === null))
   const gapX = from * G
   let to = from
   while (columns[to] === null) to++
-  const spare = (to - from) * G - clouds.reduce((n, c) => n + c.w, 0)
-  const pad = Math.max(0, Math.floor(spare / (clouds.length + 1) / 8) * 8)
-  let x = gapX + pad
-  const cloudSteps = clouds.flatMap((c) => {
-    const steps = bot.moveCloud(c.id, x, floor)
-    x += c.w + pad
-    return steps
-  })
+  const gapEnd = to * G
+  const wallX = (columns.findIndex((c, i) => i > to && columns[i - 1] !== null && columns[i - 1] - c > REACH.ledge)) * G
+  const wallTop = columns[wallX / G]
+  const planks = level.bodies.filter((b) => b.kind === 'plank')
+  const firstLeft = Math.min(...planks.filter((b) => b.x < gapX).map((b) => b.x))
+  const logs = planks.filter((b) => b.x > gapX)
+  const logLeft = Math.min(...logs.map((b) => b.x))
   const door = level.door
+  const open = (s, group) => s.bodies.some((b) => b.kind === 'plank' && !b.background && group(b))
+  const clouds = (s) => s.bodies.filter((b) => b.kind === 'cloud')
   const toGap = { name: 'run to the cloud gap', timeout: 40, keys: (s) => bot.walk(s), until: (s) => s.player.onGround && s.player.x + s.player.w >= gapX - 44 && s.player.x < gapX }
   const atDoor = (s) => s.player.x >= door.x + 4 && s.player.x + s.player.w <= door.x + door.w - 4
   return [
@@ -228,10 +258,10 @@ function planGreyForest(level, bot, { clumsy }) {
     bot.openCreative,
     ...level.flowers.map((f) => bot.paint(f.id)),
     { name: 'wait for the planks', timeout: 20, keys: () => '', until: (s) => s.beat === 'planks' && s.drawing.active && !s.locked },
-    { name: 'walk to the planks', timeout: 15, keys: (s) => bot.walk(s), until: (s) => s.player.x + s.player.w >= plankLeft - 6 },
+    { name: 'walk to the planks', timeout: 15, keys: (s) => bot.walk(s), until: (s) => s.player.x + s.player.w >= firstLeft - 6 },
     bot.openCreative,
-    bot.scribble((s) => !s.bodies.some((b) => b.kind === 'plank')),
-    { name: 'wait for the run', timeout: 10, keys: () => '', until: (s) => s.beat === 'run' },
+    bot.scribble((s) => !open(s, (b) => b.x < gapX) || s.beat === 'run'),
+    { name: 'wait for the run', timeout: 15, keys: () => '', until: (s) => s.beat === 'run' },
     bot.closeCreative,
     toGap,
     ...(clumsy
@@ -242,7 +272,20 @@ function planGreyForest(level, bot, { clumsy }) {
         ]
       : []),
     bot.openCreative,
-    ...cloudSteps,
+    ...bot.line('first cloud', gapX + 35, floor + 12, gapX + 205),
+    ...bot.line('second cloud', gapX + 219, floor + 12, gapX + 389),
+    { name: 'see two clouds in the gap', timeout: 2, keys: () => '', until: (s) => clouds(s).length >= 2 },
+    bot.closeCreative,
+    { name: 'cross on the drawn clouds', timeout: 20, keys: (s) => bot.walk(s), until: (s) => s.player.onGround && s.player.x >= gapEnd + 8 },
+    { name: 'walk to the high wall', timeout: 15, keys: (s) => bot.walk(s), until: (s) => s.player.onGround && s.player.x + s.player.w >= wallX - 200 },
+    bot.openCreative,
+    ...bot.line('a step', wallX - 165, floor - 64 + 12, wallX - 2),
+    bot.closeCreative,
+    { name: 'climb the wall over the step', timeout: 15, keys: (s) => bot.walk(s), until: (s) => s.player.onGround && s.player.y + s.player.h <= wallTop + 1 && s.player.x >= wallX },
+    { name: 'walk to the logs', timeout: 15, keys: (s) => bot.walk(s), until: (s) => s.player.onGround && s.player.x + s.player.w >= logLeft - 40 },
+    { name: 'wait for the logs to land', timeout: 10, keys: () => '', until: (s) => logs.every((l) => s.bodies.some((b) => b.id === l.id && b.y + b.h >= floor - 1)) && s.drawing.active },
+    bot.openCreative,
+    bot.scribble((s) => !open(s, (b) => b.x > gapX)),
     bot.closeCreative,
     { name: 'run to the hut', timeout: 50, keys: (s) => (atDoor(s) ? '' : s.player.x > door.x + door.w / 2 ? 'L' : bot.walk(s)), until: (s) => s.player.onGround && atDoor(s) },
     { name: 'wait for the hut beat', timeout: 5, keys: () => '', until: (s) => s.beat === 'hut' },
@@ -337,7 +380,6 @@ function play(index, character, options = {}) {
     if (state.beat !== beats[beats.length - 1].id) beats.push({ id: state.beat, at: clock })
     if (state.beat === 'run') {
       night.push(state.night)
-      if (state.mode === 'play' && !state.locked && state.hint === null) noCreative += DT
     }
   }
   const total = clock
@@ -371,14 +413,14 @@ function report(index) {
     console.log(`           beats: ${line}`)
     if (result.failure) console.log(`           ${result.failure}`)
     const extras = []
+    for (const [type, word] of [['cloud', 'clouds drawn'], ['crane', 'cranes called'], ['grow', 'branches woken'], ['owlPainted', 'owl painted']]) if (result.counts[type]) extras.push(`${result.counts[type]} ${word}`)
     if (result.counts.respawn) extras.push(`${result.counts.respawn} falls, each one came back`)
     if (result.night.length) {
       const known = result.night.filter((n) => typeof n === 'number')
       extras.push(known.length ? `night from ${fmt(known[0], 2)} to ${fmt(known[known.length - 1], 2)} during the run` : 'engine does not report night yet')
     }
-    if (result.noCreative > 0.5) extras.push(`creative mode was closed for ${fmt(result.noCreative)} s of the run`)
     if (extras.length) console.log(`           ${extras.join(', ')}`)
-    if (result.failure || result.noCreative > 0.5) ok = false
+    if (result.failure) ok = false
   }
   return ok
 }

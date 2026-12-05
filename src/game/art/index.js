@@ -704,17 +704,6 @@ function createScene(level) {
     ctx.restore()
   }
 
-  function pointerKind(state, flowers) {
-    const cursor = state.cursor
-    if (cursor.kind) return cursor.kind
-    if (cursor.holding) return 'grip'
-    const over = r => cursor.x >= r.x && cursor.x <= r.x + (r.w ?? FLOWER_BOX) && cursor.y >= r.y && cursor.y <= r.y + (r.h ?? FLOWER_BOX)
-    if ((state.bodies ?? []).some(b => b.movable && !b.background && over(b))) return 'hand'
-    if (state.drawing?.active && over(state.drawing)) return 'brush'
-    if (flowers.some(f => !f.painted && over(f)) || (state.buds ?? []).some(f => !f.painted && over(f))) return 'brush'
-    return 'pointer'
-  }
-
   function drawCreative(ctx, state, flowers, theme) {
     const pulse = 0.3 + 0.08 * Math.sin(state.time * 2.4)
     for (const b of state.bodies ?? []) {
@@ -1036,7 +1025,7 @@ function createScene(level) {
       }
     }
     if (cursor) {
-      const kind = pointerKind(state, flowers)
+      const kind = cursor.kind ?? 'pointer'
       if (kind === 'brush') drawBrush(ctx, cursor.x, cursor.y, 0.6, -0.7, paint, true, state.time)
       else if (kind === 'hand' || kind === 'grip') hand(ctx, cursor.x, cursor.y, kind === 'grip')
       else pointer(ctx, cursor.x, cursor.y)

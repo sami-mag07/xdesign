@@ -1656,6 +1656,22 @@ function hintChecks() {
   empty.tap('V')
   check('hint: no offer when the level has nothing to paint or move', nothing === null && empty.state.hint === 'V = BACK', `${nothing} | ${empty.state.hint}`)
 
+  const kinds = driver(makeLevel({ spawnX: 300, flowers: [{ id: 'f', x: 360, y: FLOOR - 32 }], bodies: [{ id: 'cloud', kind: 'cloud', x: 400, y: 250, w: 64, h: 24, movable: true }], beats: [{ id: 'planks', at: 0, until: 60, script: [{ t: 0, creative: true, drawing: { x: 480, y: 150, w: 120, h: 120 } }] }] }))
+  kinds.tick('', null, 20)
+  kinds.tap('V')
+  const seen = []
+  kinds.at(300, 200, false, 20)
+  seen.push(kinds.state.cursor.kind)
+  kinds.at(376, FLOOR - 16, false, 20)
+  seen.push(kinds.state.cursor.kind)
+  kinds.at(540, 200, false, 20)
+  seen.push(kinds.state.cursor.kind)
+  kinds.at(432, 262, false, 20)
+  seen.push(kinds.state.cursor.kind)
+  kinds.click(432, 262)
+  seen.push(kinds.state.cursor.kind)
+  check('cursor: kind is pointer, brush over a flower and in the drawing area, hand over a movable body, grip while holding', seen.join() === 'pointer,brush,brush,hand,grip', seen.join(' '))
+
   const once = driver(makeLevel({ bodies: [{ id: 'cloud', kind: 'cloud', x: 400, y: 250, w: 64, h: 24, movable: true }], beats: [{ id: 'run', at: 0, until: 60, script: [{ t: 0, palette: true, creative: true }, { t: 0.2, hint: { text: 'PRESS V AND MOVE THE CLOUDS', until: 'creative' } }] }] }))
   once.tick('', null, 30)
   const shown = once.state.hint

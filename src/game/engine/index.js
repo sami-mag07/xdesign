@@ -242,7 +242,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   const owl = { x: 0, y: 0, w: T.owlWidth, h: T.owlHeight, visible: false, mood: 'smug', vacuum: false }
   const owlPaint = { id: 'owl', kind: 'owl', x: 0, y: 0, w: T.owlWidth, h: T.owlHeight, painted: false, progress: 0, strokes: [], active: false }
   const camera = { x: 0, y: 0, zoom: 1, shake: 0 }
-  const cursor = { x: 0, y: 0, visible: false, holding: null, blocked: false }
+  const cursor = { x: 0, y: 0, visible: false, holding: null, blocked: false, kind: 'pointer' }
   const strokes = []
 
   const state = {
@@ -1594,6 +1594,14 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     stepCamera()
   }
 
+  function cursorKind() {
+    if (carried) return 'grip'
+    if (bodies.some((b) => b.movable && !b.ghost && inside(cursor.x, cursor.y, b, T.cursorMargin))) return 'hand'
+    if (paintTargets().some((f) => !f.painted && inside(cursor.x, cursor.y, f, T.flowerMargin))) return 'brush'
+    if (state.drawing.active && inside(cursor.x, cursor.y, state.drawing)) return 'brush'
+    return 'pointer'
+  }
+
   function publish(alpha) {
     const place = (view, o) => {
       view.x = mix(o.px ?? o.x, o.x, alpha)
@@ -1640,6 +1648,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     state.cursor.visible = cursor.visible
     state.cursor.holding = cursor.holding
     state.cursor.blocked = cursor.blocked
+    state.cursor.kind = cursorKind()
     place(state.camera, camera)
     state.camera.zoom = mix(camera.pzoom ?? camera.zoom, camera.zoom, alpha)
     state.camera.shake = camera.shake
