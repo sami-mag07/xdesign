@@ -31,6 +31,7 @@ export function sky(ctx, th, width, height, r) {
   ctx.fill()
   if (tones.orb) for (let x = 110; x < width; x += 760) fill(ctx, disc(x, 84, 44), tint(tones.orb))
   for (let x = 250 + r() * 60; x < width; x += 230 + r() * 150) cloud(ctx, { ink: tint }, x, 40 + r() * 90, 130 + r() * 90, tones.cloud)
+  for (let x = 60 + r() * 120; x < width; x += 300 + r() * 180) cloud(ctx, { ink: tint }, x, 160 + r() * 60, 230 + r() * 120, mix(tones.cloud, tones.low, 0.45))
 }
 
 export function canopy(ctx, th, tone, width, height, base, small, big, r, dip = null) {
@@ -236,7 +237,7 @@ export function bigTree(ctx, th, x, base, height, slump = 0, roof = null) {
   }
   ctx.fillStyle = css(leaf)
   ctx.beginPath()
-  for (const [cx, cy, r] of [[tx + bend * 0.6, top - 20 + sag * 0.5, 96], [tx - 110, top + 10 + sag, 70], [tx + 110 + bend * 0.5, top + 4 + sag * 1.2, 76], [tx - 170, top + 110 + sag * 0.8, 30]]) {
+  for (const [cx, cy, r] of [[tx + bend * 0.6, top - 20 + sag * 0.5, 96], [tx - 206, top - 4 + sag, 60], [tx - 110, top + 10 + sag, 70], [tx + 110 + bend * 0.5, top + 4 + sag * 1.2, 76], [tx - 170, top + 110 + sag * 0.8, 30]]) {
     ctx.moveTo(cx + r, cy)
     ctx.ellipse(cx, cy, r, r * squash, 0, 0, Math.PI * 2)
   }

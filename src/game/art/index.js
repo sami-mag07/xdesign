@@ -3,7 +3,7 @@ import {
   css, mix, rng, makeCanvas, fill, box, disc, ground, pile, crate, pawnShadow, buildOverlay, createMatte,
 } from './kit.js'
 import {
-  bigTree, branch, limb, budShape, stump, fern, leafBranch, flower, flowerHead, flowerPose, mushroom, log, cloudPlatform, towerCrane, hut, bucket, owl, animal, driftLeaf, FLOWER_TONES,
+  bigTree, branch, limb, budShape, stump, fern, flower, flowerHead, flowerPose, mushroom, log, cloudPlatform, towerCrane, hut, bucket, owl, animal, driftLeaf, FLOWER_TONES,
 } from './forest.js'
 import { drawSkyLayer, drawFarLayer, drawMidLayer, drawNearLayer, drawShaftLayer, drawFrontLayer } from './scenery.js'
 import { createPaintMask } from './mask.js'
@@ -224,9 +224,10 @@ function createScene(level) {
   const boxes = [
     ...(level.beats ?? []).flatMap(b => (b.script ?? []).map(q => q.drawing).filter(Boolean)),
     level.perch ? { x: level.perch.x - 90, w: (level.perch.w ?? 96) + 180 } : null,
+    ...(level.beats ?? []).flatMap(b => (b.script ?? []).flatMap(q => [...(q.owl?.path ?? []), q.sign].filter(p => p && typeof p.x === 'number'))).map(p => ({ x: p.x - 200, w: 460 })),
     level.door ? { x: level.door.x - 150, w: level.door.w + 220 } : null,
   ].filter(Boolean)
-  const keepOut = boxes.map(b => [b.x * DRIFT.front - 288, (b.x + b.w) * DRIFT.front])
+  const keepOut = boxes.map(b => [(b.x - 120) * DRIFT.front - 288, (b.x + b.w + 120) * DRIFT.front])
   const front = layerCanvas(widthFor(DRIFT.front), VIEW_H, (c, th, w, h, r) => drawFrontLayer(c, th, w, h, r, tall ? null : keepOut), COLOUR)
   const frontNight = makeCanvas(front.width, front.height)
   {
@@ -558,14 +559,15 @@ function createScene(level) {
         ctx.fill()
       }
     }
-    const flock = (state.time + 8) % 46
-    if (flock < 30 && night < 0.5) {
+    for (let group = 0; group < (tall ? 2 : 1); group++) {
+      const flock = (state.time + 8 + group * 21) % 46
+      if (flock >= 30 || night >= 0.5) continue
       ctx.strokeStyle = css(theme.ink(PAL.petrol), 0.7)
       ctx.lineWidth = 1.8
       ctx.lineCap = 'round'
       for (let i = 0; i < 3; i++) {
         const bx = -30 + flock * 24 - i * 22 - (i % 2) * 6
-        const by = 74 + i * 13 + 10 * Math.sin(flock * 0.5 + i)
+        const by = 74 + group * 96 + i * 13 + 10 * Math.sin(flock * 0.5 + i)
         const flap = 2.5 + 2.5 * Math.sin(state.time * 6 + i * 1.4)
         ctx.beginPath()
         ctx.moveTo(bx - 6, by - flap)
@@ -576,7 +578,7 @@ function createScene(level) {
     }
     if (night > 0.35) {
       const up = ease(clamp((night - 0.35) / 0.4, 0, 1))
-      const mx = 452 - camX * 0.012
+      const mx = 330 - camX * 0.012
       const my = 356 - 196 * up
       fill(ctx, disc(mx, my, 76), MOON, 0.16)
       fill(ctx, disc(mx, my, 54), MOON)
@@ -623,6 +625,12 @@ function createScene(level) {
     }
     if (hutBox) {
       const lamp = enterAt === null ? 1 : clamp(1 - (state.time - enterAt - 1.3) / 0.5, 0, 1)
+      const stackX = hutBox.x + HUT_BOX.w * (doorAt < 0.5 ? 0.66 : 0.22) + 10
+      const stackY = hutBox.base - HUT_BOX.h - 58
+      for (let i = 0; i < 4; i++) {
+        const k = (state.time * 0.16 + i / 4) % 1
+        fill(ctx, disc(stackX + 12 * Math.sin(k * 5 + i) + k * 34, stackY - 6 - k * 120, 7 + k * 17), theme.ink(PAL.cream), 0.5 * (1 - k) * lamp)
+      }
       hut(ctx, theme, hutBox.x, hutBox.base, HUT_BOX.w, HUT_BOX.h, (level.night ? clamp(night * 1.6 - 0.3, 0, 1) : 0.5) * lamp, doorAt, doorOpen)
     }
     if (level.tree && level.buds?.length) {
@@ -957,6 +965,8 @@ function createScene(level) {
       ctx.fill()
     }
     if (bird) owl(ctx, bird.x, bird.y, state.time, bird)
+    const worldMatrix = ctx.getTransform()
+    const bang = () => {
     if (riseJob) {
       const k = clamp((state.time - riseJob.at) / riseJob.time, 0, 1)
       const head = riseJob.y - (riseJob.y - camY + 60) * ease(k)
@@ -1003,7 +1013,10 @@ function createScene(level) {
         if (t < 0.6) fill(ctx, disc(burstJob.x, burstJob.y, 30 + 120 * (t / 0.6)), PAL.cream, 1 - t / 0.6)
       }
     }
+    }
     ctx.restore()
+    const viewMatrix = ctx.getTransform()
+    const rain = () => {
     if (burstJob) {
       const t = state.time - burstJob.at
       const fade = clamp((RAIN_TIME - t) / 1.2, 0, 1) * clamp(t / 0.5, 0, 1)
@@ -1024,6 +1037,7 @@ function createScene(level) {
         burstJob = null
       }
     }
+    }
 
     const frontY = tall ? (worldH - VIEW_H - camY) * DRIFT.front : -camY
     const lean = SWAY.front * Math.sin(state.time * 0.7)
@@ -1040,12 +1054,8 @@ function createScene(level) {
     for (let k = first; k <= first + 1; k++) {
       const x = k * CLOSE_GAP + 900 + ((k * 577) % 500) - camX * DRIFT.close
       if (k < 0 || x < -460 || x > VIEW_W + 260) continue
-      if (k % 2 === 0) {
-        fern(ctx, x, VIEW_H + 70 + frontY, 170, -0.3, frontTone)
-        fern(ctx, x + 130, VIEW_H + 76 + frontY, 140, 0.34, frontTone)
-      } else {
-        leafBranch(ctx, x, -20 + (tall ? 0 : -camY), 420, 0.5, frontTone)
-      }
+      fern(ctx, x, VIEW_H + 70 + frontY, 170, -0.3, frontTone)
+      fern(ctx, x + 130, VIEW_H + 76 + frontY, 140, 0.34, frontTone)
     }
     ctx.restore()
     for (let i = 0; i < LEAVES; i++) {
@@ -1113,6 +1123,11 @@ function createScene(level) {
         ctx.fillRect(0, 0, VIEW_W, VIEW_H)
       }
     }
+    ctx.setTransform(worldMatrix)
+    bang()
+    ctx.setTransform(viewMatrix)
+    rain()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.drawImage(overlay, 0, 0)
     ctx.restore()
   }

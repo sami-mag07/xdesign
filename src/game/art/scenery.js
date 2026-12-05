@@ -71,5 +71,8 @@ export function drawFrontLayer(ctx, th, width, height, r, keep = null) {
       fern(ctx, x, height + 8, 92, 0.24)
     }
   }
-  for (let x = -20 + r() * 200; x < width; x += 700 + r() * 500) leafBranch(ctx, x, -6, 210, 0.28)
+  for (let x = -20 + r() * 200; x < width; x += 700 + r() * 500) {
+    if (keep && keep.some(([a, b]) => x + 210 > a && x < b)) continue
+    leafBranch(ctx, x, -6, 210, 0.28)
+  }
 }
