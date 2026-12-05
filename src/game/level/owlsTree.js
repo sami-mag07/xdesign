@@ -13,7 +13,7 @@ const bud = (id, cx, k) => {
   const grows = branch(cx, k)
   const middle = cx + BRANCH / 2
   const inner = middle < TRUNK - 1 ? grows.x + grows.w - G : middle > TRUNK + 1 ? grows.x : grows.x + grows.w / 2 - G / 2
-  return { id, x: inner, y: grows.y - G / 2, branch: { x: grows.x, y: grows.y, w: grows.w } }
+  return { id, x: inner, y: grows.y + G, branch: { x: grows.x, y: grows.y, w: grows.w } }
 }
 
 const DOOR = cell(3, 28, 2, 2)
