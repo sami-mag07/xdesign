@@ -40,19 +40,19 @@ const greyNear = c => drain(c, 8, 0.95)
 const greyPlay = c => drain(c, 0, 0.85)
 
 export const COLOUR = { ink: plain, light: true, shafts: true, sky: SKY_DAY }
-export const GREY_BACK = { ink: greyBack, light: false, sky: SKY_DAY }
-export const GREY_NEAR = { ink: greyNear, light: false, sky: SKY_DAY }
-export const GREY_PLAY = { ink: greyPlay, light: false, sky: SKY_DAY }
+export const GREY_BACK = { ink: greyBack, light: false, grey: true, sky: SKY_DAY }
+export const GREY_NEAR = { ink: greyNear, light: false, grey: true, sky: SKY_DAY }
+export const GREY_PLAY = { ink: greyPlay, light: false, grey: true, sky: SKY_DAY }
 export const DUSK = { ink: plain, light: true, sky: SKY_DUSK }
 export const NIGHT = { ink: dusk, light: false, sky: SKY_NIGHT }
-export const NIGHT_GREY_BACK = { ink: c => dusk(greyBack(c)), light: false, sky: SKY_NIGHT }
-export const NIGHT_GREY_NEAR = { ink: c => dusk(greyNear(c)), light: false, sky: SKY_NIGHT }
-export const NIGHT_GREY_PLAY = { ink: c => dusk(greyPlay(c)), light: false, sky: SKY_NIGHT }
+export const NIGHT_GREY_BACK = { ink: c => dusk(greyBack(c)), light: false, grey: true, sky: SKY_NIGHT }
+export const NIGHT_GREY_NEAR = { ink: c => dusk(greyNear(c)), light: false, grey: true, sky: SKY_NIGHT }
+export const NIGHT_GREY_PLAY = { ink: c => dusk(greyPlay(c)), light: false, grey: true, sky: SKY_NIGHT }
 
 export function blend(a, b, t) {
   if (t <= 0) return a
   if (t >= 1) return b
-  return { ink: c => mix(a.ink(c), b.ink(c), t), light: a.light && t < 0.5, sky: a.sky }
+  return { ink: c => mix(a.ink(c), b.ink(c), t), light: a.light && t < 0.5, grey: a.grey, sky: a.sky }
 }
 
 export const TONE = {

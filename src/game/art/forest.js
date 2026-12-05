@@ -94,18 +94,18 @@ export function shaft(ctx, x, width, height, slant) {
   ctx.fill()
 }
 
-export function hut(ctx, th, x, base, w = 168, h = 112, glow = 0) {
+export function hut(ctx, th, x, base, w = 168, h = 112, glow = 0, doorAt = 0.24) {
   const wall = th.ink(TONE.wood)
   const dark = th.ink(TONE.woodDark)
-  fill(ctx, box(x + w * 0.66, base - h - 58, 20, 50, 3), dark)
+  fill(ctx, box(x + w * (doorAt < 0.5 ? 0.66 : 0.22), base - h - 58, 20, 50, 3), dark)
   fill(ctx, box(x + 6, base - h, w - 12, h + 4, 5), wall)
   ctx.fillStyle = css(dark)
   for (let i = 1; i < 4; i++) ctx.fillRect(x + 6, base - h + (h * i) / 4, w - 12, 2.5)
   fill(ctx, poly([[x - 16, base - h + 6], [x + w + 16, base - h + 6], [x + w * 0.5, base - h - 70]], 8), th.ink(mix(TONE.woodDark, PAL.ink, 0.35)))
-  const doorX = x + w * 0.24
+  const doorX = x + w * doorAt
   fill(ctx, archWindowPath(doorX - 17, base - 62, 34, 64), th.ink(mix(TONE.woodDark, PAL.ink, 0.45)))
   fill(ctx, disc(doorX + 9, base - 28, 2.4), th.ink(PAL.mustard))
-  const winX = x + w * 0.66
+  const winX = x + w * (1 - doorAt - 0.1 * Math.sign(0.5 - doorAt))
   const light = mix(th.ink([120, 150, 160]), [255, 214, 120], glow)
   if (glow > 0) fill(ctx, disc(winX, base - 56, 34), [255, 214, 120], 0.2 * glow)
   fill(ctx, box(winX - 20, base - 76, 40, 40, 5), dark)
@@ -151,7 +151,7 @@ function truss(ctx, tone, x0, y0, x1, y1, thick) {
 }
 
 export function towerCrane(ctx, th, o) {
-  const yellow = th.ink(PAL.mustard)
+  const yellow = th.ink(o.tone ?? PAL.mustard)
   const grey = th.ink(TONE.metal)
   const ink = th.ink(PAL.ink)
   const { mastX, groundY, jibY, trolleyX, hookY } = o
@@ -161,28 +161,30 @@ export function towerCrane(ctx, th, o) {
   fill(ctx, box(mastX - 52, groundY - 6, 26, 9, 3), grey)
   fill(ctx, box(mastX + 26, groundY - 6, 26, 9, 3), grey)
   truss(ctx, yellow, mastX, groundY - 20, mastX, jibY, 20)
-  truss(ctx, yellow, mastX - dir * 8, jibY, mastX + dir * reach, jibY, 16)
+  truss(ctx, yellow, mastX - dir * 8, jibY, mastX + dir * reach, jibY + (o.dip ?? 0), 16)
   truss(ctx, yellow, mastX + dir * 8, jibY, mastX - dir * 78, jibY, 16)
   fill(ctx, box(mastX - dir * 78 - (dir > 0 ? 0 : 30), jibY + 4, 30, 24, 4), grey)
   const apexY = jibY - 52
   fill(ctx, poly([[mastX - 10, jibY - 6], [mastX + 10, jibY - 6], [mastX + 3, apexY], [mastX - 3, apexY]], 2), yellow)
   stroke(ctx, ink, 2, c => {
     c.moveTo(mastX, apexY + 2)
-    c.lineTo(mastX + dir * reach * 0.72, jibY - 8)
+    c.lineTo(mastX + dir * reach * 0.72, jibY - 8 + (o.dip ?? 0) * 0.72)
     c.moveTo(mastX, apexY + 2)
     c.lineTo(mastX - dir * 70, jibY - 8)
   })
   fill(ctx, box(mastX + dir * 12 - (dir > 0 ? 0 : 30), jibY + 12, 30, 30, 5), yellow)
   fill(ctx, box(mastX + dir * 17 - (dir > 0 ? 0 : 20), jibY + 17, 20, 13, 3), th.ink(PAL.cream))
-  fill(ctx, box(trolleyX - 14, jibY + 5, 28, 12, 4), th.ink(PAL.coral))
+  const hookX = o.hookX ?? trolleyX
+  const railY = jibY + (o.dip ?? 0) * (Math.abs(trolleyX - mastX) / reach)
+  fill(ctx, box(trolleyX - 14, railY + 5, 28, 12, 4), th.ink(PAL.coral))
   stroke(ctx, ink, 2, c => {
-    c.moveTo(trolleyX - 5, jibY + 16)
-    c.lineTo(trolleyX - 1, hookY - 14)
-    c.moveTo(trolleyX + 5, jibY + 16)
-    c.lineTo(trolleyX + 1, hookY - 14)
+    c.moveTo(trolleyX - 5, railY + 16)
+    c.lineTo(hookX - 1, hookY - 14)
+    c.moveTo(trolleyX + 5, railY + 16)
+    c.lineTo(hookX + 1, hookY - 14)
   })
-  fill(ctx, box(trolleyX - 7, hookY - 16, 14, 10, 3), th.ink(PAL.coral))
-  stroke(ctx, ink, 3, c => c.arc(trolleyX - 3, hookY - 2, 5, -0.6, Math.PI * 0.95))
+  fill(ctx, box(hookX - 7, hookY - 16, 14, 10, 3), th.ink(PAL.coral))
+  stroke(ctx, ink, 3, c => c.arc(hookX - 3, hookY - 2, 5, -0.6, Math.PI * 0.95))
 }
 
 export function driftLeaf(ctx, x, y, angle, tone) {
@@ -200,17 +202,41 @@ export function bigTree(ctx, th, x, base, height) {
   const bark = th.ink(mix(PAL.deep, PAL.ink, 0.25))
   const leaf = th.ink(PAL.petrol)
   fill(ctx, poly([[x - 46, base + 10], [x + 50, base + 10], [x + 30, base - height * 0.5], [x + 34, base - height], [x - 30, base - height], [x - 26, base - height * 0.5]], 10), bark)
-  fill(ctx, poly([[x - 26, base - height * 0.56], [x - 150, base - height * 0.62], [x - 154, base - height * 0.66], [x - 26, base - height * 0.7]], 5), bark)
-  fill(ctx, poly([[x + 28, base - height * 0.72], [x + 120, base - height * 0.86], [x + 118, base - height * 0.9], [x + 28, base - height * 0.84]], 5), bark)
+  const top = base - height
+  fill(ctx, poly([[x - 26, top + 150], [x - 150, top + 126], [x - 154, top + 112], [x - 26, top + 104]], 5), bark)
+  fill(ctx, poly([[x + 28, top + 96], [x + 120, top + 48], [x + 118, top + 34], [x + 28, top + 54]], 5), bark)
   ctx.fillStyle = css(leaf)
   ctx.beginPath()
   disc(x, base - height - 20, 96)(ctx)
   disc(x - 110, base - height + 10, 70)(ctx)
   disc(x + 110, base - height + 4, 76)(ctx)
-  disc(x - 170, base - height * 0.66 - 6, 30)(ctx)
+  disc(x - 170, top + 110, 30)(ctx)
   ctx.fill()
   fill(ctx, disc(x - 36, base - height - 50, 34), th.ink(PAL.teal))
-  fill(ctx, disc(x + 6, base - height * 0.36, 9), th.ink(PAL.ink))
+  fill(ctx, disc(x + 6, base - 120, 9), th.ink(PAL.ink))
+}
+
+export function branch(ctx, th, x, y, w, h, trunkX) {
+  const bark = th.ink(mix(PAL.deep, PAL.ink, 0.25))
+  const out = trunkX < x + w / 2 ? 1 : -1
+  const inner = out > 0 ? x : x + w
+  const tip = out > 0 ? x + w : x
+  if ((out > 0 && trunkX < inner) || (out < 0 && trunkX > inner)) {
+    stroke(ctx, bark, 12, c => {
+      c.moveTo(trunkX, y + h + 46)
+      c.quadraticCurveTo(inner - out * 20, y + h + 30, inner + out * 8, y + h * 0.6)
+    })
+  }
+  solid(ctx, th, box(x, y, w, h, h / 2), TONE.wood, SUN)
+  ctx.fillStyle = css(th.ink(PAL.grass))
+  ctx.beginPath()
+  ctx.ellipse(tip - out * 4, y - 5, 17, 10, out * 0.3, 0, Math.PI * 2)
+  ctx.ellipse(tip + out * 12, y + 5, 15, 8, out * 0.6, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = css(th.ink(TONE.deckDark))
+  ctx.beginPath()
+  ctx.ellipse(tip - out * 22, y + 1, 11, 6, -out * 0.2, 0, Math.PI * 2)
+  ctx.fill()
 }
 
 export function bush(ctx, th, x, base, r, tone) {
@@ -359,16 +385,42 @@ export function leafBranch(ctx, x, y, len, angle) {
   ctx.restore()
 }
 
-export function plank(ctx, th, x, y, w, h) {
-  solid(ctx, th, box(x, y, w, h, 4), TONE.wood, SUN)
+const CUT = [240, 208, 158]
+const CUT_CORE = [214, 168, 116]
+
+export function log(ctx, th, x, y, w, h, angle = 0, seed = 0) {
+  const upright = h > w
+  const long = Math.max(w, h)
+  const thick = Math.min(w, h) - 2
+  const body = box(-long / 2, -thick / 2, long, thick, thick / 2)
+  const flip = seed % 2 ? 1 : -1
+  ctx.save()
+  ctx.translate(x + w / 2, y + h / 2)
+  ctx.rotate(angle + (upright ? -Math.PI / 2 : 0))
+  fill(ctx, box(flip * long * 0.2 - 5, -thick / 2 - 6, 10, 12, 4), th.ink(TONE.wood))
+  fill(ctx, box(-flip * long * 0.14 - 4, thick / 2 - 5, 9, 10, 4), th.ink(TONE.woodDark))
+  fill(ctx, body, th.ink(TONE.wood))
+  ctx.save()
+  ctx.beginPath()
+  body(ctx)
+  ctx.clip()
   ctx.fillStyle = css(th.ink(TONE.woodDark))
-  const long = w >= h
-  for (let i = 1; i < 3; i++) {
-    if (long) ctx.fillRect(x + (w * i) / 3 - 1, y + 3, 2, h - 6)
-    else ctx.fillRect(x + 3, y + (h * i) / 3 - 1, w - 6, 2)
-  }
-  fill(ctx, disc(x + 6, y + 6, 1.8), th.ink(PAL.cream))
-  fill(ctx, disc(x + w - 6, y + h - 6, 1.8), th.ink(PAL.cream))
+  ctx.beginPath()
+  ctx.moveTo(-long, thick)
+  for (let px = -long / 2; px <= long / 2 + 6; px += 6) ctx.lineTo(px, thick * 0.12 + 2.2 * Math.sin(px / 9 + seed))
+  ctx.lineTo(long, thick)
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
+  ctx.fillStyle = css(th.ink(CUT))
+  ctx.beginPath()
+  ctx.ellipse(long / 2 - thick * 0.3, 0, thick * 0.3, thick * 0.46, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = css(th.ink(CUT_CORE))
+  ctx.beginPath()
+  ctx.ellipse(long / 2 - thick * 0.3, 0, thick * 0.13, thick * 0.22, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
 }
 
 export function cloudPlatform(ctx, th, x, y, w, h) {
@@ -452,33 +504,38 @@ function owlFace(ctx, mood, look) {
 }
 
 export function owl(ctx, x, y, time, o = {}) {
-  const mood = o.mood ?? 'smug'
+  const jolt = o.flinch ?? 0
+  const mood = jolt > 0.35 ? 'scared' : o.mood ?? 'smug'
   const facing = o.facing ?? -1
   const speed = Math.hypot(o.vx ?? 0, o.vy ?? 0)
   const swoop = Math.min(1, speed / 220)
   const perched = !!o.perched
-  const beat = Math.sin(time * 9)
-  const lean = o.vacuum ? 0.34 : swoop * 0.5 * Math.sign((o.vx ?? 0) * facing || 1)
-  const stretch = perched ? 1 + 0.02 * Math.sin(time * 2.2) : 1 + swoop * 0.12 - (1 - swoop) * 0.05 * beat
-  const bob = perched ? 0 : (1 - swoop) * 3.5 * Math.sin(time * 9 - 1)
-  const headTilt = (mood === 'smug' ? 0.12 : mood === 'angry' ? -0.06 : 0) + 0.05 * Math.sin(time * 1.7) + (o.vacuum ? -0.2 : 0)
+  const rate = o.hurry ? 16 : 9
+  const beat = Math.sin(time * rate)
+  const seated = mood === 'smug' ? -0.16 : mood === 'angry' ? 0.22 : 0.03 * Math.sin(time * 14)
+  const lean = perched ? seated : o.vacuum ? 0.34 : swoop * (o.hurry ? 0.75 : 0.5) * Math.sign((o.vx ?? 0) * facing || 1)
+  const settle = mood === 'scared' ? 0.94 : mood === 'smug' ? 0.97 : 1
+  const stretch = (perched ? settle + 0.02 * Math.sin(time * 2.2) : 1 + swoop * (o.hurry ? 0.2 : 0.12) - (1 - swoop) * 0.05 * beat) + jolt * 0.14
+  const bob = (perched ? 0 : (1 - swoop) * 3.5 * Math.sin(time * rate - 1)) - jolt * 6
+  const headTilt = (mood === 'smug' ? 0.14 : mood === 'angry' ? -0.1 : 0) + 0.05 * Math.sin(time * 1.7) + (o.vacuum ? -0.2 : 0)
 
   ctx.save()
   ctx.translate(x, y + bob)
   ctx.scale(facing, 1)
   ctx.rotate(lean)
 
-  const hang = perched ? 0 : 1
-  const canX = o.vacuum ? -6 : 0
-  const canY = 38 + hang * 6
+  ctx.rotate(-lean)
+  const canX = perched ? -50 : o.vacuum ? -6 : 0
+  const canY = perched ? 11 : 44
   fill(ctx, box(canX - 19, canY, 38, 24, 11), PAL.coral)
   fill(ctx, disc(canX - 10, canY + 25, 5), PAL.ink)
   fill(ctx, disc(canX + 10, canY + 25, 5), PAL.ink)
-  const nozzleX = o.vacuum ? 56 : 44
-  const nozzleY = o.vacuum ? 22 + Math.sin(time * 31) * 0.8 : 36
+  const nozzleX = perched ? -84 : o.vacuum ? 56 : 44
+  const nozzleY = perched ? 24 : o.vacuum ? 22 + Math.sin(time * 31) * 0.8 : 36
   stroke(ctx, PAL.ink, 5, c => {
-    c.moveTo(canX + 16, canY + 10)
-    c.bezierCurveTo(canX + 44, canY + 16, nozzleX - 26, nozzleY + 20, nozzleX - 6, nozzleY)
+    c.moveTo(canX + (perched ? -16 : 16), canY + 10)
+    if (perched) c.bezierCurveTo(canX - 34, canY - 8, nozzleX + 14, nozzleY - 16, nozzleX + 4, nozzleY + 2)
+    else c.bezierCurveTo(canX + 44, canY + 16, nozzleX - 26, nozzleY + 20, nozzleX - 6, nozzleY)
   })
   fill(ctx, poly([[nozzleX - 9, nozzleY - 7], [nozzleX + 14, nozzleY - 3], [nozzleX + 8, nozzleY + 15], [nozzleX - 12, nozzleY + 5]], 4), PAL.cream)
   if (o.vacuum) {
@@ -488,10 +545,11 @@ export function owl(ctx, x, y, time, o = {}) {
       stroke(ctx, PAL.cream, 3, c => c.arc(nozzleX + 8 + d * 0.86, nozzleY + 10 + d * 0.5, 5 + d * 0.3, 2.2, 4.1))
     }
   }
+  ctx.rotate(lean)
 
   ctx.save()
   ctx.scale(1 / stretch, stretch)
-  const spread = perched ? 0.18 : o.vacuum ? 0.5 + 0.1 * beat : 1.15 + swoop * 0.5 + (1 - swoop) * 0.55 * beat
+  const spread = perched ? 0.18 + jolt * 0.9 : o.vacuum ? 0.5 + 0.1 * beat : 1.15 + swoop * 0.5 + (1 - swoop) * 0.55 * beat
   for (const side of [-1, 1]) {
     ctx.save()
     ctx.translate(side * 20, 0)

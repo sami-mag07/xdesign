@@ -34,7 +34,7 @@ function skyline(level) {
 function analyse(level) {
   const notes = []
   const problems = []
-  const offGrid = [...level.solids, ...level.bodies.filter((b) => b.kind !== 'cloud'), level.door].filter(Boolean).filter((r) => [r.x, r.y, r.w, r.h].some((v) => v % G !== 0))
+  const offGrid = [...level.solids, ...level.bodies.filter((b) => b.kind !== 'cloud'), level.door].filter(Boolean).filter((r) => (r.oneWay ? [r.x, r.y, r.w] : [r.x, r.y, r.w, r.h]).some((v) => v % G !== 0))
   if (offGrid.length) problems.push(`${offGrid.length} rectangles are off the 32 grid`)
   const columns = skyline(level)
   const clouds = level.bodies.filter((b) => b.kind === 'cloud' && b.movable)
@@ -79,12 +79,23 @@ function analyse(level) {
     while (r < columns.length - 1 && columns[r + 1] === columns[c]) r++
     const left = l > 0 ? columns[l - 1] : -Infinity
     const right = r < columns.length - 1 ? columns[r + 1] : -Infinity
+    if (l === 0 && r === columns.length - 1) break
     if (left !== null && right !== null && columns[c] - left > REACH.ledge && columns[c] - right > REACH.ledge) problems.push(`pit without a way out at x ${l * G}`)
     c = r
   }
   const stuck = level.bodies.filter((b) => b.kind === 'crate' && !b.returns && !b.movable)
   if (stuck.length) notes.push(`${stuck.length} crates can be pushed and never return`)
-  if (level.flowers.length < 8 || level.flowers.length > 10) problems.push(`${level.flowers.length} flowers, expected 8 to 10`)
+  const branches = level.solids.filter((s) => s.oneWay).sort((a, b) => b.y - a.y)
+  const stands = level.solids.filter((s) => !s.oneWay)
+  for (const b of branches) {
+    const from = stands.find((o) => o.y > b.y && o.y - b.y <= REACH.ledge && Math.max(b.x - (o.x + o.w), o.x - (b.x + b.w)) <= REACH.ledge)
+    if (!from) problems.push(`branch at ${b.x},${b.y} is out of reach from below`)
+    else if (b.w < 96) problems.push(`branch at ${b.x},${b.y} is narrower than 96`)
+    stands.push(b)
+  }
+  if (branches.length) notes.push(`${branches.length} branches, each one 64 above a neighbour, a fall always lands on a branch or the ground`)
+  const paints = level.beats.some((b) => b.id === 'energy')
+  if (paints && (level.flowers.length < 8 || level.flowers.length > 10)) problems.push(`${level.flowers.length} flowers, expected 8 to 10`)
   if (level.flowers.length && !(level.palette?.length === 5 && level.palette.every((c) => /^#[0-9a-f]{6}$/i.test(c)))) problems.push('palette needs five hex colours')
   if (level.night && widest && widest < REACH.cloudGap) problems.push('cloud gap is below 160')
   return { notes, problems }
@@ -92,8 +103,8 @@ function analyse(level) {
 
 function createBot(level) {
   let lastJump = false
+  let leaping = false
   let sweep = 1
-  const fallen = new Set()
   const ground = (s) => [...level.solids, ...s.bodies.filter((b) => b.kind === 'cloud' && !b.held)]
   const tap = (key) => (s, t) => (t % 0.4 < 0.03 ? key : '')
 
@@ -103,20 +114,19 @@ function createBot(level) {
     return (dx > tol ? 'R' : dx < -tol ? 'L' : '') + (dy > tol ? 'D' : dy < -tol ? 'U' : '')
   }
 
-  const walk = (s, { clumsy = false } = {}) => {
+  const walk = (s) => {
     const p = s.player
     const feet = p.y + p.h
-    const probeX = p.x + p.w / 2 + 30
+    const probeX = p.x + p.w / 2 + 24
     const things = ground(s)
     const below = things.some((o) => o.x <= probeX && o.x + o.w >= probeX && o.y >= feet - 1)
     const ahead = { x: p.x + p.w, y: p.y, w: 20, h: p.h - 7 }
     const wall = level.solids.some((o) => !o.oneWay && overlap(ahead, o))
-    const pit = Math.floor(probeX / G)
-    let want = p.onGround && (wall || !below)
-    if (clumsy && !below && !wall && !fallen.has(pit) && ![...fallen].some((f) => Math.abs(f - pit) < 6)) want = false
-    if (clumsy && !p.onGround && p.y > level.height) fallen.add(Math.floor(p.x / G))
-    const rising = !p.onGround && p.vy < 0
-    const jump = rising || (want && !lastJump)
+    const want = (p.onGround || (p.vy > -230 && p.vy < 120)) && (wall || !below)
+    if (p.vy >= 0) leaping = false
+    const start = want && !lastJump && !leaping
+    if (start) leaping = true
+    const jump = start || (leaping && p.vy < 0)
     lastJump = jump
     return jump ? 'RJ' : 'R'
   }
@@ -187,7 +197,7 @@ function createBot(level) {
     ]
   }
 
-  return { walk, paint, scribble, openCreative, closeCreative, moveCloud, tap, fallen }
+  return { walk, paint, scribble, openCreative, closeCreative, moveCloud, tap }
 }
 
 function planGreyForest(level, bot, { clumsy }) {
@@ -209,6 +219,8 @@ function planGreyForest(level, bot, { clumsy }) {
     return steps
   })
   const door = level.door
+  const toGap = { name: 'run to the cloud gap', timeout: 40, keys: (s) => bot.walk(s), until: (s) => s.player.onGround && s.player.x + s.player.w >= gapX - 44 && s.player.x < gapX }
+  const atDoor = (s) => s.player.x >= door.x + 4 && s.player.x + s.player.w <= door.x + door.w - 4
   return [
     { name: 'watch the owl and the sad figure', timeout: 40, keys: () => '', until: (s) => s.beat === 'energy' },
     bot.openCreative,
@@ -219,11 +231,18 @@ function planGreyForest(level, bot, { clumsy }) {
     bot.scribble((s) => !s.bodies.some((b) => b.kind === 'plank')),
     { name: 'wait for the run', timeout: 10, keys: () => '', until: (s) => s.beat === 'run' },
     bot.closeCreative,
-    { name: 'run to the cloud gap', timeout: 40, keys: (s) => bot.walk(s, { clumsy }), until: (s) => s.player.onGround && s.player.x + s.player.w >= gapX - 44 && s.player.x < gapX },
+    toGap,
+    ...(clumsy
+      ? [
+          { name: 'fall into the cloud gap', timeout: 10, keys: () => 'R', until: (s, t, seen) => seen.has('respawn') },
+          { name: 'stand again after the fall', timeout: 5, keys: () => '', until: (s) => s.player.onGround && s.player.x < gapX },
+          toGap,
+        ]
+      : []),
     bot.openCreative,
     ...cloudSteps,
     bot.closeCreative,
-    { name: 'run to the hut', timeout: 50, keys: (s) => bot.walk(s, { clumsy }), until: (s) => s.player.onGround && s.player.x >= door.x + 4 && s.player.x + s.player.w <= door.x + door.w },
+    { name: 'run to the hut', timeout: 50, keys: (s) => (atDoor(s) ? '' : s.player.x > door.x + door.w / 2 ? 'L' : bot.walk(s)), until: (s) => s.player.onGround && atDoor(s) },
     { name: 'wait for the hut beat', timeout: 5, keys: () => '', until: (s) => s.beat === 'hut' },
     { name: 'enter the hut', timeout: 5, keys: (s, t) => (Math.floor(t * 6) % 2 ? '' : 'U'), until: (s, t, seen) => seen.has('enter') },
     { name: 'sleep', timeout: 20, keys: () => '', until: (s, t, seen) => s.finished || s.beat === 'done' || seen.has('level') || (s.level ?? 0) > 0 },
@@ -232,20 +251,27 @@ function planGreyForest(level, bot, { clumsy }) {
 
 function planOwlsTree(level, bot) {
   const branches = level.solids.filter((s) => s.oneWay).sort((a, b) => b.y - a.y)
-  let index = 0
+  let target = branches[0]
+  let standing = 0
+  let leaping = false
   let lastJump = false
   const climb = (s) => {
     const p = s.player
     const feet = p.y + p.h
-    while (index < branches.length && feet <= branches[index].y + 1 && p.onGround) index++
-    const target = branches[Math.min(index, branches.length - 1)]
+    if (p.onGround) {
+      standing = feet
+      target = branches.find((b) => b.y < feet - 1) ?? target
+    }
     const cx = p.x + p.w / 2
-    const tx = target.x + target.w / 2
+    const tx = Math.min(target.x + target.w / 2, target.x + 96)
     const within = cx > target.x + 14 && cx < target.x + target.w - 14
     const dir = cx < tx - 6 ? 'R' : cx > tx + 6 ? 'L' : ''
-    const rising = !p.onGround && p.vy < 0
-    const close = Math.abs(cx - tx) < target.w / 2 + 70
-    const jump = rising || (p.onGround && close && !lastJump && index < branches.length)
+    const close = Math.max(target.x - (p.x + p.w), p.x - (target.x + target.w), 0) <= 40
+    const ready = p.onGround || (p.vy > -230 && p.vy < 120 && Math.abs(feet - standing) < 16)
+    if (p.vy >= 0) leaping = false
+    const start = ready && close && !lastJump && !leaping
+    if (start) leaping = true
+    const jump = start || (leaping && p.vy < 0)
     lastJump = jump
     return `${within && !p.onGround ? '' : dir}${jump ? 'J' : ''}`
   }
@@ -285,6 +311,7 @@ function play(index, character, options = {}) {
   let phaseTime = 0
   let failure = ''
   const startLevel = state.level ?? 0
+  let clock = 0
   while (stepIndex < steps.length) {
     const step = steps[stepIndex]
     if (step.until(state, phaseTime, seen)) {
@@ -294,25 +321,26 @@ function play(index, character, options = {}) {
     }
     if (phaseTime > step.timeout) {
       const p = state.player
-      failure = `stuck in "${step.name}" at ${fmt(state.time)} s, beat ${state.beat}, figure at ${fmt(p.x, 0)},${fmt(p.y, 0)}, cursor at ${fmt(state.cursor.x, 0)},${fmt(state.cursor.y, 0)}`
+      failure = `stuck in "${step.name}" at ${fmt(clock)} s, beat ${state.beat}, figure at ${fmt(p.x, 0)},${fmt(p.y, 0)}, cursor at ${fmt(state.cursor.x, 0)},${fmt(state.cursor.y, 0)}`
       break
     }
     engine.update(DT, toInput(step.keys(state, phaseTime)))
     phaseTime += DT
+    clock += DT
     for (const e of state.events) {
       seen.add(e.type)
       counts[e.type] = (counts[e.type] ?? 0) + 1
     }
     if ((state.level ?? 0) !== startLevel) break
-    if (state.beat !== beats[beats.length - 1].id) beats.push({ id: state.beat, at: state.time })
+    if (state.beat !== beats[beats.length - 1].id) beats.push({ id: state.beat, at: clock })
     if (state.beat === 'run') {
       night.push(state.night)
       if (state.mode === 'play' && !state.locked && state.hint === null) noCreative += DT
     }
   }
-  const total = state.time
+  const total = clock
   const durations = beats.map((b, i) => ({ id: b.id, seconds: (beats[i + 1]?.at ?? total) - b.at })).filter((b) => b.id !== 'done')
-  return { level, failure, durations, total, counts, night, noCreative, fallen: bot.fallen.size }
+  return { level, failure, durations, total, counts, night, noCreative }
 }
 
 function report(index) {
@@ -325,7 +353,7 @@ function report(index) {
   let ok = problems.length === 0
   const runs = [
     ...characters.map((c) => ({ label: c.name, character: c, options: {} })),
-    ...(level.id === 'grey-forest' ? [{ label: `${characters[0].name}, falls into every gap once`, character: characters[0], options: { clumsy: true } }] : []),
+    ...(level.id === 'grey-forest' ? [{ label: `${characters[0].name}, falls into the cloud gap first`, character: characters[0], options: { clumsy: true } }] : []),
   ]
   for (const run of runs) {
     let result

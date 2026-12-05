@@ -29,7 +29,9 @@ export function drawMidLayer(ctx, th, width, height, r) {
     tree(ctx, th, kind, x, 392, 236 + r() * 70, size, PAL.teal, PAL.petrol, GLINT, (r() - 0.5) * 44)
     if (r() < 0.45) tree(ctx, th, KINDS[(i + 1) % 3], x + size * 1.2, 392, 170 + r() * 40, size * 0.72, PAL.teal, PAL.petrol, GLINT, (r() - 0.5) * 30)
   }
-  if (!th.shafts) return
+}
+
+export function drawShaftLayer(ctx, th, width, height, r) {
   for (let x = 220 + r() * 120; x < width; x += 330 + r() * 260) shaft(ctx, x, 56 + r() * 40, height, 150)
 }
 
@@ -54,16 +56,4 @@ export function drawFrontLayer(ctx, th, width, height, r) {
     }
   }
   for (let x = -20 + r() * 200; x < width; x += 700 + r() * 500) leafBranch(ctx, x, -6, 210, 0.28)
-}
-
-export function drawCloseLayer(ctx, th, width, height, r) {
-  let i = 0
-  for (let x = 500 + r() * 400; x < width; x += 1500 + r() * 900, i++) {
-    if (i % 2 === 0) {
-      fern(ctx, x, height + 30, 210, -0.3)
-      fern(ctx, x + 150, height + 40, 170, 0.34)
-    } else {
-      leafBranch(ctx, x, -20, 420, 0.5)
-    }
-  }
 }

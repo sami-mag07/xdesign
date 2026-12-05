@@ -267,7 +267,8 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   let jumpHeld = false
   let creativeHeld = false
   let actionHeld = false
-  let pending = { creative: false, press: false, release: false, pick: null, cycle: 0 }
+  let pending = { creative: false, back: false, press: false, release: false, pick: null, cycle: 0 }
+  let backHeld = false
   let pickHeld = null
   let cycleHeld = 0
   let actionDown = false
@@ -949,7 +950,8 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   }
 
   function stepCreative(input, edges) {
-    if (edges.creative && (director.creative || state.mode === 'creative')) setMode(state.mode === 'creative' ? 'play' : 'creative')
+    if (state.mode === 'creative' && (edges.creative || edges.back)) setMode('play')
+    else if (edges.creative && director.creative) setMode('creative')
     if (state.mode === 'creative' && !director.creative) setMode('play')
     if (state.mode !== 'creative') return
 
@@ -1242,7 +1244,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     camera.y = level.height > h ? clamp(cy - h / 2, 0, level.height - h) : level.height - h
   }
 
-  const idle = { left: false, right: false, up: false, down: false, jump: false, grab: false, creative: false, action: false, pick: null, cycle: 0, pointer: null }
+  const idle = { left: false, right: false, up: false, down: false, jump: false, grab: false, creative: false, back: false, action: false, pick: null, cycle: 0, pointer: null }
 
   function step(input, edges) {
     for (const o of [player, owl, camera, cursor, ...bodies]) {
@@ -1317,6 +1319,9 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     const action = Boolean(input.action) || Boolean(input.pointer?.down)
     let jumpPressed = jump && !jumpHeld
     if (creative && !creativeHeld) pending.creative = true
+    const back = Boolean(input.back)
+    if (back && !backHeld) pending.back = true
+    backHeld = back
     if (action && !actionHeld) pending.press = true
     if (!action && actionHeld) pending.release = true
     jumpHeld = jump
@@ -1337,7 +1342,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       accumulator -= STEP
       step(input, { jump: jumpPressed, ...pending })
       jumpPressed = false
-      pending = { creative: false, press: false, release: false, pick: null, cycle: 0 }
+      pending = { creative: false, back: false, press: false, release: false, pick: null, cycle: 0 }
     }
     if (jumpPressed) jumpBuffer = T.jumpBuffer
     publish(accumulator / STEP)

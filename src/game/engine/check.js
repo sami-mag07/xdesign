@@ -49,6 +49,7 @@ function toInput(keys, flipped) {
     jump: keys.includes('J'),
     grab: keys.includes('G'),
     creative: keys.includes('V'),
+    back: keys.includes('X'),
     action: keys.includes('A'),
     pick: /[1-5]/.test(keys) ? Number(keys.match(/[1-5]/)[0]) : null,
     cycle: keys.includes('E') ? 1 : keys.includes('Q') ? -1 : 0,
@@ -1185,6 +1186,7 @@ function storyRun() {
   check('level 2: morning fades in, the view starts at the bottom of the tall world', s.dark < 0.05 && s.palette.visible && near(startY, two.height - 486, 0.01), `dark ${fmt(s.dark, 2)} camera y ${fmt(startY)}`)
   let outside = -Infinity
   let through = 0
+  let leaping = false
   const branches = two.solids.filter((b) => b.oneWay)
   const standing = (st) => (st.player.onGround ? branches.findIndex((b) => near(st.player.y + PLAYER_H, b.y, 0.6)) + 1 : -1)
   d.until(
@@ -1201,9 +1203,10 @@ function storyRun() {
       const aim = goal.x + Math.min(goal.w, 96) / 2
       const dx = aim - (st.player.x + PLAYER_W / 2)
       const move = dx > 4 ? 'R' : dx < -4 ? 'L' : ''
-      if (!st.player.onGround) return move + 'J'
+      if (!st.player.onGround) return move + (leaping ? 'J' : '')
       const ready = from ? (dx > 0 ? st.player.x >= from.x + from.w - PLAYER_W - 34 : st.player.x <= from.x + 34) : Math.abs(dx) < 30
-      return ready ? move + (Math.floor(t * 30) % 2 === 0 ? 'J' : '') : move
+      leaping = ready && Math.floor(t * 30) % 2 === 0
+      return move + (leaping ? 'J' : '')
     },
     40,
   )
@@ -1357,6 +1360,105 @@ function creativeViewChecks() {
   check('hint: a script hint wins until the beat changes', custom === 'CUSTOM HINT')
 }
 
+function leaveChecks() {
+  const seen = new Set()
+  const d = driver(null, { levels: testLevels })
+  const s = d.state
+  const failures = []
+  let tried = 0
+  const tryLeave = (label, prepare, key) => {
+    if (s.mode !== 'creative') {
+      d.tick('V', null, 2)
+      d.tick('', null, 20)
+    }
+    if (s.mode !== 'creative') return
+    prepare()
+    tried++
+    d.tick(key, s.mode === 'creative' && label.includes('held key') ? null : null, 1)
+    const out = s.mode === 'play'
+    d.tick('', null, 3)
+    if (!out || s.mode !== 'play' || s.cursor.holding !== null || s.cursor.visible) failures.push(`${s.beat}: ${label}`)
+  }
+  const movableNear = () => s.bodies.find((b) => b.movable && !b.held)
+  for (let frame = 0; frame < 60 * 200 && !s.finished; frame++) {
+    const key = `${s.level}:${s.beat}`
+    if (!seen.has(key) && s.beatTime > 0.6) {
+      seen.add(key)
+      d.tick('V', null, 2)
+      d.tick('', null, 20)
+      if (s.mode === 'creative') {
+        d.tick('V', null, 1)
+        tried++
+        if (s.mode !== 'play') failures.push(`${key}: plain V`)
+        d.tick('', null, 3)
+        tryLeave('V in the middle of a stroke', () => d.tick('AR', null, 12), 'AV')
+        tryLeave('Escape in the middle of a stroke', () => d.tick('AR', null, 12), 'AX')
+        tryLeave('V right after entering, during the zoom', () => {}, 'V')
+        const body = movableNear()
+        if (body) {
+          tryLeave('V while holding a body', () => {
+            d.click(body.x + body.w / 2, body.y + body.h / 2)
+            d.at(body.x + body.w / 2 + 40, body.y - 30, false, 6)
+          }, 'V')
+          const again = movableNear()
+          if (again) {
+            tryLeave('Escape while holding a body', () => {
+              d.click(again.x + again.w / 2, again.y + again.h / 2)
+              d.at(again.x + again.w / 2 - 30, again.y - 30, false, 6)
+            }, 'X')
+          }
+        }
+        tryLeave('V with the mouse button down', () => d.at(s.cursor.x + 10, s.cursor.y, true, 4), 'V')
+      }
+    }
+    const walk = s.level === 0 && s.player.x < 17 * 32 ? pulse('R', 'RJ')(null, frame / 60) : 'R'
+    if (s.level === 0 && s.beat === 'energy' && s.energy < 1) {
+      d.tick('V', null, 2)
+      d.tick('', null, 30)
+      for (const f of s.flowers) d.scribble(f.x + 4, f.y + 10, 24, 8, 2)
+      d.tick('V', null, 2)
+    } else if (s.level === 0 && s.beat === 'planks' && s.drawing.active && s.bodies.some((b) => b.kind === 'plank')) {
+      d.tick('V', null, 2)
+      d.tick('', null, 30)
+      d.scribble(18 * 32, 4 * 32, 150, 4)
+      d.until((st) => st.beat !== 'planks', '', 6)
+      d.tick('V', null, 2)
+    } else if (s.level === 0 && s.beat === 'run' && s.player.x > 26 * 32 && s.bodies.find((b) => b.id === 'cloudA').y < 300) {
+      d.tick('', null, 60)
+      d.tick('V', null, 2)
+      d.tick('', null, 30)
+      for (const [id, x] of [['cloudA', 28 * 32], ['cloudB', 31 * 32]]) {
+        const b = d.body(id)
+        d.click(b.x + 20, b.y + 12)
+        d.at(x + 20, 12 * 32 + 12, false, 40)
+        d.click(x + 20, 12 * 32 + 12)
+      }
+      d.tick('V', null, 2)
+    } else if (s.level === 0 && s.beat === 'hut' && s.player.visible && s.player.x >= 50 * 32 + 8) {
+      d.tick('U', null, 2)
+    } else if (s.level === 1) {
+      break
+    } else {
+      d.tick(walk)
+    }
+  }
+  check('leaving creative mode: V and Escape leave at once in every beat of level 1, also mid-stroke and while holding', failures.length === 0 && tried >= 12 && s.level === 1, failures.length ? failures.join('; ') : `${tried} attempts in beats ${[...seen].join(' ')}`)
+
+  const stuck = driver(makeLevel({ bodies: [{ id: 'cloud', kind: 'cloud', x: 360, y: 300, w: 64, h: 24, movable: true }] }))
+  stuck.tick('', null, 20)
+  stuck.tick('V', null, 200)
+  const inside = stuck.state.mode === 'creative'
+  stuck.tick('VX', null, 1)
+  check('leaving creative mode: Escape works even when the V key is stuck down', inside && stuck.state.mode === 'play')
+  const blocked = driver(makeLevel({ beats: [{ id: 'energy', at: 0, until: 100, script: [{ t: 0, creative: true }, { t: 1, lock: true }] }] }))
+  blocked.tick('', null, 90)
+  blocked.tick('V', null, 2)
+  blocked.tick('', null, 10)
+  const opened = blocked.state.mode === 'creative'
+  blocked.tick('V', null, 1)
+  check('leaving creative mode: a script lock does not hold the player inside', opened && blocked.state.mode === 'play')
+}
+
 movementMetrics()
 crateMetrics()
 hangChecks()
@@ -1367,6 +1469,7 @@ pitPuzzle()
 cameraChecks()
 
 zoomChecks()
+leaveChecks()
 creativeChecks()
 creativeViewChecks()
 characterChecks()

@@ -1,11 +1,11 @@
 import {
   PAL, TONE, COLOUR, GREY_BACK, GREY_NEAR, GREY_PLAY, DUSK, NIGHT, NIGHT_GREY_BACK, NIGHT_GREY_NEAR, NIGHT_GREY_PLAY, blend,
-  css, rng, makeCanvas, fill, box, disc, ground, pile, crate, pawn, pawnShadow, buildOverlay, createMatte,
+  css, mix, rng, makeCanvas, fill, box, disc, ground, pile, crate, pawn, pawnShadow, buildOverlay, createMatte,
 } from './kit.js'
 import {
-  bigTree, flower, flowerHead, flowerPose, mushroom, plank, cloudPlatform, towerCrane, hut, bucket, owl, animal, driftLeaf, FLOWER_TONES,
+  bigTree, branch, fern, leafBranch, flower, flowerHead, flowerPose, mushroom, log, cloudPlatform, towerCrane, hut, bucket, owl, animal, driftLeaf, FLOWER_TONES,
 } from './forest.js'
-import { drawSkyLayer, drawFarLayer, drawMidLayer, drawNearLayer, drawFrontLayer, drawCloseLayer } from './scenery.js'
+import { drawSkyLayer, drawFarLayer, drawMidLayer, drawNearLayer, drawShaftLayer, drawFrontLayer } from './scenery.js'
 import { createPaintMask } from './mask.js'
 
 const VIEW_W = 640
@@ -18,6 +18,7 @@ const HUT_BOX = { w: 168, h: 112 }
 const STARS = 46
 const FIREFLIES = 9
 const LEAVES = 3
+const CLOSE_GAP = 2100
 const DRAIN_REACH = 900
 const POP_TIME = 0.45
 const HIGH_LANDING = 0.5
@@ -70,9 +71,14 @@ function openTops(s, solids) {
 
 function drawPlay(ctx, th, level) {
   const worldH = level.height ?? VIEW_H
-  const treeX = level.tree?.x ?? (level.bucket ? level.bucket.x + 120 : null)
-  if (treeX !== null) bigTree(ctx, th, treeX, (level.tree?.y ?? (level.bucket ? level.bucket.y + 32 : 384)) + 12, 330)
+  const perches = level.solids.filter(s => s.oneWay)
+  if (level.tree) {
+    const top = perches.length ? Math.min(...perches.map(s => s.y)) : level.tree.y - 330
+    bigTree(ctx, th, level.tree.x, level.tree.y + 12, Math.max(330, level.tree.y - top + 70))
+  }
+  for (const s of perches) branch(ctx, th, s.x, s.y, s.w, s.h, level.tree ? level.tree.x : s.x + s.w / 2)
   for (const s of level.solids) {
+    if (s.oneWay) continue
     const grounded = s.y + s.h >= worldH - SOLID_FLOOR_GAP
     ctx.save()
     if (!grounded) {
@@ -83,9 +89,10 @@ function drawPlay(ctx, th, level) {
     ground(ctx, th, s.x, s.y, s.w, s.h)
     ctx.restore()
   }
-  for (const s of level.solids) {
+  const masses = level.solids.filter(s => !s.oneWay)
+  for (const s of masses) {
     const thick = s.h >= 48 ? 13 : 8
-    for (const top of openTops(s, level.solids)) {
+    for (const top of openTops(s, masses)) {
       pile(ctx, th, top.x, s.y, top.w, thick, top.openLeft, top.openRight)
       if (s.h < 48) continue
       for (let cell = Math.ceil(top.x / 290); cell * 290 + 40 < top.x + top.w; cell++) {
@@ -97,12 +104,12 @@ function drawPlay(ctx, th, level) {
 }
 
 function drawBody(ctx, th, b) {
-  if (b.kind === 'plank') plank(ctx, th, b.x, b.y, b.w, b.h)
+  if (b.kind === 'plank') log(ctx, th, b.x, b.y, b.w, b.h, b.angle ?? 0, Math.round(b.w + b.h + (b.id?.length ?? 0) + (b.id?.charCodeAt(b.id.length - 1) ?? 0)))
   else if (b.kind === 'cloud') cloudPlatform(ctx, th, b.x, b.y, b.w, b.h)
   else if (b.kind !== 'crane') crate(ctx, th, b.x, b.y, b.w, b.h)
 }
 
-function drawBrush(ctx, x, y, size, angle, paint, glow, time) {
+function drawBrush(ctx, x, y, size, angle, paint, glow, time, grip = 0) {
   ctx.save()
   ctx.translate(x, y)
   if (glow) {
@@ -113,6 +120,7 @@ function drawBrush(ctx, x, y, size, angle, paint, glow, time) {
   }
   ctx.rotate(angle)
   ctx.scale(size, size)
+  ctx.translate(0, grip)
   fill(ctx, box(-3.5, -44, 7, 24, 3.5), TONE.wood)
   fill(ctx, box(-4.5, -22, 9, 8, 2), TONE.metal)
   ctx.fillStyle = paint
@@ -140,7 +148,7 @@ export function drawCharacter(ctx, id, x, y, scale = 1, mood = 'neutral') {
   ctx.restore()
 }
 
-export function createRenderer({ level }) {
+function createScene(level) {
   const worldW = level.width
   const worldH = level.height ?? VIEW_H
   const span = Math.max(0, worldW - VIEW_W)
@@ -158,8 +166,8 @@ export function createRenderer({ level }) {
   const grey = build(GREY_BACK, GREY_NEAR, GREY_PLAY)
   const colour = build(COLOUR, COLOUR, COLOUR)
   const front = layerCanvas(widthFor(DRIFT.front), VIEW_H, drawFrontLayer, COLOUR)
-  const close = layerCanvas(widthFor(DRIFT.close), VIEW_H, drawCloseLayer, COLOUR)
-  const greySky = c => GREY_BACK.ink(c)
+  const shafts = layerCanvas(widthFor(DRIFT.mid), VIEW_H, drawShaftLayer, COLOUR)
+  const greySky = c => mix(c, GREY_BACK.ink(c), 0.4)
   let nightSets = null
   const nightSet = () => {
     if (!nightSets) {
@@ -171,7 +179,10 @@ export function createRenderer({ level }) {
     }
     return nightSets
   }
-  if (level.night || level.hut) nightSet()
+  if (level.night) nightSet()
+  const tall = worldH > VIEW_H
+  const doorAt = level.door && level.door.x > HUT_BOX.w ? 0.76 : 0.24
+  const hutBox = level.door ? { x: level.door.x + level.door.w / 2 - HUT_BOX.w * doorAt, base: level.door.y + level.door.h } : null
   const stars = Array.from({ length: STARS }, (_, i) => ({ x: (i * 197.3) % (VIEW_W + 40), y: 8 + ((i * 83.7) % 210), r: 1 + (i % 3) * 0.6, phase: i * 1.7 }))
   const overlay = buildOverlay(VIEW_W, VIEW_H)
   const matte = createMatte(VIEW_W, VIEW_H)
@@ -183,9 +194,9 @@ export function createRenderer({ level }) {
   matte.resolve(0, 0)
   fctx.drawImage(matte.matte, 0, 0)
   fctx.drawImage(matte.seam, 0, 0)
-  mask.fill()
+  if (level.color !== 0) mask.fill()
 
-  let cover = 'full'
+  let cover = level.color === 0 ? 'empty' : 'full'
   let lastTime = null
   let drainJob = null
   let floodAt = null
@@ -194,6 +205,7 @@ export function createRenderer({ level }) {
   const pops = new Map()
   const blooms = new Map()
   let craneSeen = null
+  let flinchAt = -10
   const puffs = []
   const noise = rng(77)
 
@@ -207,10 +219,11 @@ export function createRenderer({ level }) {
   function handle(event, state, flowers) {
     const source = COLOUR_SOURCES[event.type]
     if (source && source(mask, event, flowers) && cover !== 'full') cover = 'mixed'
+    if (event.type === 'paint') flinchAt = state.time
     if (event.type === 'drain') {
       drainJob = { t: 0, time: Math.max(0.1, event.r ?? 5) }
       cover = 'mixed'
-    } else if (event.type === 'flood') {
+    } else if (event.type === 'flood' || event.type === 'burst') {
       floodAt = state.time
     } else if ((event.type === 'land' || event.type === 'hop') && !event.id) {
       if (event.type === 'land' && (event.r ?? 0) >= HIGH_LANDING) dust(event.x, event.y, event.r > 0.8 ? 3 : 2)
@@ -358,8 +371,19 @@ export function createRenderer({ level }) {
       const b = bloom(f, i, state.time)
       const sway = Math.sin(state.time * 1.3 + i * 1.9) * 1.8 + b.kick
       const own = f.strokes?.length ? toneOf(f.strokes[0].color, flowerTone(i)) : toneOf(f.color, flowerTone(i))
-      const pose = flower(ctx, th, spot.x, spot.base, i, f.painted ? own : flowerTone(i), flowerHeight(i), sway, clamp(b.droop, -0.15, 1))
-      if (f.strokes?.length && (f.painted ? th.light : !th.light)) drawStrokes(ctx, f, i, pose)
+      const droop = th.grey && cover !== 'full' ? clamp(b.droop, -0.15, 1) : clamp(b.droop, -0.15, 1) * (f.painted || cover === 'full' ? 1 : 0)
+      const pose = flower(ctx, th, spot.x, spot.base, i, f.painted ? own : flowerTone(i), flowerHeight(i), sway, droop)
+      if (openOnly) {
+        ctx.save()
+        ctx.translate(pose.x, pose.y)
+        ctx.rotate(pose.rot)
+        ctx.fillStyle = css(PAL.cream, 0.94)
+        ctx.beginPath()
+        flowerHead(ctx, i)
+        ctx.fill()
+        ctx.restore()
+      }
+      if (f.strokes?.length && (openOnly || (f.painted ? !th.grey : th.grey))) drawStrokes(ctx, f, i, pose)
     })
   }
 
@@ -367,30 +391,32 @@ export function createRenderer({ level }) {
     const night = clamp(state.night ?? 0, 0, 1)
     const after = night > 0 ? nightSet()[set === grey ? 'grey' : 'colour'] : null
     const theme = after ? blend(set.theme, after.theme, night) : set.theme
+    const rise = drift => (tall ? (worldH - VIEW_H - camY) * drift : -camY)
     const back = (name, drift, sway = 0, phase = 0) => {
       const lean = sway * Math.sin(state.time * 0.6 + phase)
+      const oy = name === 'play' ? -camY : rise(drift)
       ctx.save()
-      if (lean) ctx.transform(1, 0, lean, 1, -lean * (HORIZON - camY), 0)
-      ctx.drawImage(set[name], -camX * drift, -camY)
+      if (lean) ctx.transform(1, 0, lean, 1, -lean * (HORIZON + oy), 0)
+      ctx.drawImage(set[name], -camX * drift, oy)
       if (after) {
         ctx.globalAlpha = night
-        ctx.drawImage(after[name], -camX * drift, -camY)
+        ctx.drawImage(after[name], -camX * drift, oy)
         ctx.globalAlpha = 1
       }
       ctx.restore()
     }
-    ctx.fillStyle = css(theme.ink(TONE.earthLow))
+    const skyTop = set === colour ? set.back.sky.top : set.back.ink(PAL.sky)
+    ctx.fillStyle = css(after ? mix(skyTop, after.back.greySky ? after.back.greySky(after.back.sky.top) : after.back.sky.top, night) : skyTop)
     ctx.fillRect(-VIEW_W, -VIEW_H, VIEW_W * 3, VIEW_H * 3)
-    ctx.fillStyle = css(set.back.ink(PAL.sky))
-    ctx.fillRect(-VIEW_W, -VIEW_H, VIEW_W * 3, VIEW_H - camY + 200)
     if (after && set === colour) {
       const dusk = clamp(night * 2, 0, 1)
       const deep = clamp(night * 2 - 1, 0, 1)
-      ctx.drawImage(set.sky, -camX * DRIFT.sky, -camY)
+      const oy = rise(DRIFT.sky)
+      ctx.drawImage(set.sky, -camX * DRIFT.sky, oy)
       ctx.globalAlpha = dusk
-      ctx.drawImage(nightSet().dusk, -camX * DRIFT.sky, -camY)
+      ctx.drawImage(nightSet().dusk, -camX * DRIFT.sky, oy)
       ctx.globalAlpha = deep
-      ctx.drawImage(after.sky, -camX * DRIFT.sky, -camY)
+      ctx.drawImage(after.sky, -camX * DRIFT.sky, oy)
       ctx.globalAlpha = 1
     } else {
       back('sky', DRIFT.sky)
@@ -400,38 +426,64 @@ export function createRenderer({ level }) {
       for (const star of stars) {
         ctx.fillStyle = css(PAL.cream, show * (0.6 + 0.3 * Math.sin(state.time * 1.1 + star.phase)))
         ctx.beginPath()
-        ctx.arc(star.x - ((camX * 0.02) % 40), star.y - camY, star.r, 0, Math.PI * 2)
+        ctx.arc(star.x - ((camX * 0.02) % 40), star.y, star.r, 0, Math.PI * 2)
         ctx.fill()
       }
     }
     back('far', DRIFT.far, SWAY.far, 0)
     back('mid', DRIFT.mid, SWAY.mid, 1.9)
+    if (set === colour && night < 1) {
+      ctx.globalAlpha = 1 - night
+      ctx.drawImage(shafts, -camX * DRIFT.mid, -camY)
+      ctx.globalAlpha = 1
+    }
     back('near', DRIFT.near, SWAY.near, 3.4)
-    back('play', 1)
     ctx.save()
     ctx.translate(-camX, -camY)
-    if (level.hut) {
-      const base = level.hut.y + (level.hut.h ?? HUT_BOX.h)
-      hut(ctx, theme, level.hut.x, base, level.hut.w ?? HUT_BOX.w, level.hut.h ?? HUT_BOX.h, clamp(night * 1.6 - 0.3, 0, 1))
-    }
+    if (hutBox) hut(ctx, theme, hutBox.x, hutBox.base, HUT_BOX.w, HUT_BOX.h, level.night ? clamp(night * 1.6 - 0.3, 0, 1) : 0.5, doorAt)
+    ctx.restore()
+    back('play', 1)
+    ctx.fillStyle = css(theme.ink(TONE.earthLow))
+    ctx.fillRect(-VIEW_W, worldH - camY - 1, VIEW_W * 3, VIEW_H * 2)
+    ctx.save()
+    ctx.translate(-camX, -camY)
     drawFlowers(ctx, theme, state, flowers, camX)
     for (const b of state.bodies ?? []) {
       if (b.held || b.x + b.w < camX - 300 || b.x > camX + VIEW_W + 300) continue
-      if (b.kind === 'crane') drawCrane(ctx, theme, b, state)
-      else popped(ctx, b, state.time, () => drawBody(ctx, theme, b))
+      if (b.kind !== 'crane') popped(ctx, b, state.time, () => drawBody(ctx, theme, b))
     }
     ctx.restore()
   }
 
   function drawCrane(ctx, th, b, state) {
-    if (craneSeen === null || state.time - craneSeen.last > 1) craneSeen = { at: state.time, last: state.time, ground: groundBelow(state, b.x + b.w / 2 + 150, state.camera.y) }
-    craneSeen.last = state.time
-    const slide = 1 - ease(clamp((state.time - craneSeen.at) / 0.6, 0, 1))
     const cx = b.x + b.w / 2
+    if (craneSeen === null || state.time - craneSeen.last > 1) {
+      craneSeen = { at: state.time, last: state.time, ground: groundBelow(state, cx + 150, state.camera.y), trolley: b.hookX ?? cx, hookY: b.hookY ?? b.y + b.h, speed: 0, dip: 0, dipSpeed: 0, rest: new Map(), lifted: new Set() }
+      for (const body of state.bodies ?? []) if (body.kind === 'plank') craneSeen.rest.set(body.id, body.y)
+    }
+    const c = craneSeen
+    const dt = clamp(state.time - c.last, 0, 0.05)
+    c.last = state.time
+    const hookX = b.hookX ?? cx
+    const hookY = Math.max(state.camera.y + 96, b.hookY ?? b.y + b.h)
+    c.trolley += (hookX - c.trolley) * Math.min(1, dt * 5)
+    const pull = (c.hookY - hookY) / Math.max(dt, 0.001)
+    c.hookY = hookY
+    for (const body of state.bodies ?? []) {
+      if (body.kind !== 'plank' || c.lifted.has(body.id) || !c.rest.has(body.id)) continue
+      if (body.y < c.rest.get(body.id) - 1.5) {
+        c.lifted.add(body.id)
+        c.dipSpeed += 60
+        dust(body.x + body.w / 2, c.rest.get(body.id) + body.h, 3)
+      }
+    }
+    c.dipSpeed += (-c.dip * 140 - c.dipSpeed * 6 + clamp(pull, -200, 200) * 0.02) * dt
+    c.dip += c.dipSpeed * dt
+    const slide = 1 - ease(clamp((state.time - c.at) / 0.6, 0, 1))
     const side = cx + 150 < worldW - 60 ? 1 : -1
     ctx.save()
     ctx.translate(side * slide * 420, 0)
-    towerCrane(ctx, th, { mastX: cx + side * 150, groundY: Math.min(craneSeen.ground, worldH), jibY: state.camera.y + 64, trolleyX: cx - side * slide * 420, hookY: Math.max(state.camera.y + 96, b.y + b.h) })
+    towerCrane(ctx, th, { tone: toneOf(b.color, PAL.mustard), mastX: cx + side * 150, groundY: Math.min(c.ground, worldH), jibY: state.camera.y + 64, trolleyX: c.trolley - side * slide * 420, hookX: hookX - side * slide * 420, hookY, dip: clamp(c.dip, -6, 10) })
     ctx.restore()
   }
 
@@ -442,15 +494,6 @@ export function createRenderer({ level }) {
       fill(ctx, box(b.x - 5, b.y - 5, b.w + 10, b.h + 10, 9), PAL.cream, pulse)
       drawBody(ctx, theme, b)
     }
-    flowers.forEach((f, i) => {
-      if (f.painted) return
-      const spot = flowerSpot(f)
-      const b = bloom(f, i, state.time)
-      const droop = clamp(b.droop, -0.15, 1)
-      const dir = i % 2 ? 1 : -1
-      const h = flowerHeight(i)
-      fill(ctx, disc(spot.x + dir * droop * h * 0.34, spot.base - h + droop * h * 0.34, 19), PAL.cream, pulse * 0.8)
-    })
     drawFlowers(ctx, theme, state, flowers, state.camera.x - 40, true)
   }
 
@@ -473,7 +516,11 @@ export function createRenderer({ level }) {
       }
       const speed = Math.hypot(owlLast.vx, owlLast.vy)
       const toPlayer = player.x + player.w / 2 < x ? -1 : 1
-      bird = { x, y, vx: owlLast.vx, vy: owlLast.vy, vacuum: !!rawOwl.vacuum, mood: rawOwl.mood ?? 'smug', facing: !rawOwl.vacuum && speed > 40 ? Math.sign(owlLast.vx) || 1 : toPlayer, perched: state.beat === 'colour' && speed < 8 && !rawOwl.vacuum }
+      bird = { x, y, vx: owlLast.vx, vy: owlLast.vy, vacuum: !!rawOwl.vacuum, mood: rawOwl.mood ?? 'smug', facing: !rawOwl.vacuum && speed > 40 ? Math.sign(owlLast.vx) || 1 : toPlayer, perched: speed < 8 && !rawOwl.vacuum }
+      if (bird.perched) owlLast.sat = state.time
+      bird.hurry = !bird.perched && owlLast.sat !== undefined && state.time - owlLast.sat < 1.5
+      bird.flinch = clamp(1 - (state.time - flinchAt) / 0.45, 0, 1)
+      if (bird.perched) bird.facing = toPlayer
     } else {
       owlLast = null
     }
@@ -528,10 +575,12 @@ export function createRenderer({ level }) {
     const px = player.x + player.w / 2
     const feet = player.y + player.h
     const cursor = state.cursor?.visible ? state.cursor : null
-    const paint = css(toneOf(cursor?.color ?? state.palette?.color ?? state.brush?.color, PAL.coral))
+    const paint = css(toneOf(cursor?.color ?? state.palette?.color ?? state.palette?.colors?.[state.palette.index ?? 0], PAL.coral))
 
     ctx.save()
     ctx.translate(-camX, -camY)
+    const bright = blend(COLOUR, NIGHT, night)
+    for (const b of state.bodies ?? []) if (b.kind === 'crane') drawCrane(ctx, bright, b, state)
     if (state.bucket?.visible) bucket(ctx, COLOUR, state.bucket.x, state.bucket.y, state.time)
     if (flooded && state.bucket) {
       const base = state.bucket.y + 32
@@ -543,8 +592,9 @@ export function createRenderer({ level }) {
     const tilt = player.onGround ? 0 : clamp(player.vx / 200, -1, 1) * 0.08
     const facing = creative && cursor ? (cursor.x < px ? -1 : 1) : player.facing < 0 ? -1 : 1
     const squash = clamp(player.squash ?? 1, 0.5, 1.5)
+    const aim = cursor ? Math.atan2(cursor.y - (feet - 15 * squash), cursor.x - (px + facing * 11)) - Math.PI / 2 : facing * -1.1
     if (shown) pawn(ctx, px, feet, squash, facing, state.time, player.mood ?? 'neutral', player.character ?? 'pawn', tilt)
-    if (shown && creative) drawBrush(ctx, px + facing * 12, feet - 15 * squash, 0.5, facing * 0.5, paint, false, state.time)
+    if (shown && creative) drawBrush(ctx, px + facing * 11, feet - 15 * squash, 0.5, aim, paint, false, state.time, 36)
 
     if (night > 0.6) {
       const show = (night - 0.6) / 0.4
@@ -567,13 +617,23 @@ export function createRenderer({ level }) {
     if (bird) owl(ctx, bird.x, bird.y, state.time, bird)
     ctx.restore()
 
-    for (const [canvas, drift, sway] of [[front, DRIFT.front, SWAY.front], [close, DRIFT.close, SWAY.front]]) {
-      const lean = sway * Math.sin(state.time * 0.7 + drift)
-      ctx.save()
-      ctx.transform(1, 0, lean, 1, -lean * (VIEW_H - camY), 0)
-      ctx.drawImage(canvas, -camX * drift, -camY)
-      ctx.restore()
+    const frontY = tall ? (worldH - VIEW_H - camY) * DRIFT.front : -camY
+    const lean = SWAY.front * Math.sin(state.time * 0.7)
+    ctx.save()
+    ctx.transform(1, 0, lean, 1, -lean * (VIEW_H + frontY), 0)
+    ctx.drawImage(front, -camX * DRIFT.front, frontY)
+    const first = Math.floor((camX * DRIFT.close - 400) / CLOSE_GAP)
+    for (let k = first; k <= first + 1; k++) {
+      const x = k * CLOSE_GAP + 900 + ((k * 577) % 500) - camX * DRIFT.close
+      if (k < 0 || x < -460 || x > VIEW_W + 260) continue
+      if (k % 2 === 0) {
+        fern(ctx, x, VIEW_H + 30 + frontY, 210, -0.3)
+        fern(ctx, x + 150, VIEW_H + 40 + frontY, 170, 0.34)
+      } else {
+        leafBranch(ctx, x, -20 + (tall ? 0 : -camY), 420, 0.5)
+      }
     }
+    ctx.restore()
     for (let i = 0; i < LEAVES; i++) {
       const lx = VIEW_W + 40 - ((state.time * (15 + i * 5) + i * 263) % (VIEW_W + 80))
       const ly = 90 + i * 95 + Math.sin(state.time * 0.7 + i * 2.2) * 34 + ((state.time * 5 + i * 40) % 60)
@@ -590,7 +650,7 @@ export function createRenderer({ level }) {
     if (creative) {
       drawCreative(ctx, state, flowers, theme)
       if (shown) pawn(ctx, px, feet, squash, facing, state.time, player.mood ?? 'neutral', player.character ?? 'pawn', tilt)
-      if (shown) drawBrush(ctx, px + facing * 12, feet - 15 * squash, 0.5, facing * 0.5, paint, false, state.time)
+      if (shown) drawBrush(ctx, px + facing * 11, feet - 15 * squash, 0.5, aim, paint, false, state.time, 36)
     }
     for (const b of state.bodies ?? []) {
       if (!b.held) continue
@@ -624,4 +684,21 @@ export function createRenderer({ level }) {
   }
 
   return { draw }
+}
+
+const ownLevels = Object.values(import.meta.glob('../level/index.js', { eager: true }))[0]?.levels
+
+export function createRenderer({ level, levels }) {
+  const list = levels ?? (ownLevels?.includes(level) ? ownLevels : [level])
+  const scenes = new Map()
+  const sceneFor = lv => {
+    if (!scenes.has(lv)) scenes.set(lv, createScene(lv))
+    return scenes.get(lv)
+  }
+  sceneFor(level)
+  return {
+    draw(ctx, state) {
+      sceneFor(list[state.level ?? 0] ?? level).draw(ctx, state)
+    },
+  }
 }
