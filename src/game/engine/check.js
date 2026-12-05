@@ -1345,7 +1345,7 @@ function creativeViewChecks() {
   }
   const c = d.state.camera
   const shows = (o) => o.x >= c.x + 40 && o.x + o.w <= c.x + 640 / c.zoom - 40 && o.y >= c.y && o.y + o.h <= c.y + 486 / c.zoom
-  check('hint: nothing before the palette, then PRESS V TO PAINT once creative mode is allowed', early === null && offer === 'PRESS V TO PAINT', `${early} / ${offer}`)
+  check('hint: nothing before the palette, then PRESS V TO PAINT THE WORLD next to a grey flower', early === null && offer === 'PRESS V TO PAINT THE WORLD', `${early} / ${offer}`)
   check('creative view: a gentle zoom of at most 1.3 in about 0.8 s, cursor starts on the figure', reached !== null && reached < 0.9 && startsOnFigure && biggest < 8 && c.zoom <= 1.3001, `reached after ${fmt(reached ?? 0, 2)} s, largest cursor step ${fmt(biggest)} px`)
   check('creative view: frames the figure and the nearest thing to paint', shows(d.state.player) && shows(d.state.flowers[0]), `view x ${fmt(c.x)} to ${fmt(c.x + 640 / c.zoom)}`)
   const paintHint = d.state.hint
@@ -1400,7 +1400,10 @@ function creativeViewChecks() {
   d.until((s) => s.beat === 'clouds', '', 10)
   d.at(1270, FLOOR - 16, false, 40)
   const backToPaint = d.state.hint
-  check('hint: follows the situation in creative mode', paintHint === 'ARROWS MOVE  SPACE PAINT  V BACK' && grabHint === 'SPACE GRAB  V BACK' && dropHint === 'SPACE DROP  V BACK' && drawHint === 'HOLD SPACE TO DRAW' && backToPaint === 'ARROWS MOVE  SPACE PAINT  V BACK', [paintHint, grabHint, dropHint, drawHint, backToPaint].join(' | '))
+  const expected = ['SWIPE OVER A FLOWER TO PAINT IT   V = BACK', 'CLICK A CLOUD AND MOVE IT   V = BACK', 'PUT IT WHERE YOU CAN JUMP ON IT   V = BACK', 'DRAW A CRANE IN THE BOX   V = BACK', 'SWIPE OVER A FLOWER TO PAINT IT   V = BACK']
+  const got = [paintHint, grabHint, dropHint, drawHint, backToPaint]
+  check('hint: tells what to do with the nearest thing in creative mode', got.every((h, i) => h === expected[i]), got.join(' | '))
+  check('hint: every line fits 44 characters', got.every((h) => h.split('\n').every((line) => line.length <= 44)), `longest ${Math.max(...got.map((h) => h.length))}`)
   check('hint: a script hint wins until the beat changes', custom === 'CUSTOM HINT')
 }
 
@@ -1568,6 +1571,47 @@ function paintReachChecks() {
   }
 }
 
+function hintChecks() {
+  const cloudOnly = makeLevel({
+    spawnX: 600,
+    bodies: [
+      { id: 'cloud', kind: 'cloud', x: 700, y: 250, w: 64, h: 24, movable: true },
+      { id: 'plank', kind: 'plank', x: 1500, y: FLOOR - 96, w: 32, h: 96, movable: true },
+    ],
+    flowers: [{ id: 'far', x: 2000, y: FLOOR - 32 }],
+    beats: [{ id: 'run', at: 0, until: Infinity, script: [{ t: 0, palette: true, creative: true }] }],
+  })
+  const d = driver(cloudOnly)
+  d.tick('', null, 20)
+  const offer = d.state.hint
+  d.tap('V')
+  d.at(900, 380, false, 30)
+  const idle = d.state.hint
+  d.click(732, 262)
+  const holding = d.state.hint
+  d.click(660, 330)
+  d.tap('V')
+  d.until((s) => s.player.x > 1100, 'R', 12)
+  const none = d.state.hint
+  d.until((s) => s.player.x > 1300, pulse('R', 'RJ'), 12)
+  d.tick('', null, 30)
+  d.tap('V')
+  const plankBody = d.body('plank')
+  d.at(plankBody.x + 16, plankBody.y + 40, false, 30)
+  const plankHint = d.state.hint
+  d.click(plankBody.x + 16, plankBody.y + 40)
+  const plankHeld = d.state.hint
+  const got = [offer, idle, holding, none, plankHint, plankHeld]
+  const expected = ['PRESS V TO CHANGE THE WORLD', 'CLICK A CLOUD AND MOVE IT   V = BACK', 'PUT IT WHERE YOU CAN JUMP ON IT   V = BACK', null, 'CLICK A PLANK AND MOVE IT   V = BACK', 'PUT IT OUT OF THE WAY   V = BACK']
+  check('hint: clouds are announced before and inside creative mode, nothing when nothing is near', got.every((h, i) => h === expected[i]), got.join(' | '))
+
+  const gift = driver(makeLevel({ beats: [{ id: 'owl', at: 0, until: 50, done: { gift: true }, script: [{ t: 0, palette: true, creative: true, drawing: { x: 250, y: 200, w: 200, h: 120 } }] }] }))
+  gift.tick('', null, 20)
+  const before = gift.state.hint
+  gift.tap('V')
+  check('hint: a drawing area is announced, as a gift in the owl beat', before === 'PRESS V TO CHANGE THE WORLD' && gift.state.hint === 'DRAW A GIFT FOR THE OWL   V = BACK', `${before} | ${gift.state.hint}`)
+}
+
 movementMetrics()
 crateMetrics()
 hangChecks()
@@ -1578,6 +1622,7 @@ pitPuzzle()
 cameraChecks()
 
 zoomChecks()
+hintChecks()
 paintReachChecks()
 leaveChecks()
 creativeChecks()

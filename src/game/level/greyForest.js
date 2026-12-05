@@ -11,7 +11,8 @@ const PLANKS = 22
 const GAP = { from: 68, to: 75 }
 const DOOR = cell(132, 10, 2, 2)
 const HUT_ZONE = 126 * G
-const CLOUD_HINT = 63 * G
+const CLOUD_HINT = 65 * G
+const CLOUD_TEXT = 'The gap is too wide. Press V and move the clouds.'
 
 const flower = (id, x) => ({ id, x, y: FLOOR - G })
 const plank = (id, cx, tall) => ({ id, kind: 'plank', x: cx * G, y: FLOOR - tall * G, w: G, h: tall * G, pushable: false })
@@ -152,7 +153,7 @@ export const greyForest = {
       at: 81,
       until: 103,
       done: { reach: HUT_ZONE },
-      script: [{ t: 0, bubble: { who: 'hint', text: 'Clouds make good steps.', for: 7 } }],
+      script: [{ t: 0, sign: { x: (GAP.from - 2) * G, y: FLOOR - 4 * G, key: 'V' }, bubble: { who: 'hint', text: CLOUD_TEXT, for: 7 } }],
     },
     {
       id: 'hut',

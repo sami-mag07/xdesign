@@ -128,13 +128,19 @@ export function stagedRecognizer() {
 const PALETTE = ['#e4572e', '#f2c14e', '#4f9d69', '#3d7ea6', '#a05cc5']
 
 const HINTS = {
-  open: 'PRESS V TO PAINT',
-  paint: 'ARROWS MOVE  SPACE PAINT  V BACK',
-  grab: 'SPACE GRAB  V BACK',
-  drop: 'SPACE DROP  V BACK',
-  draw: 'HOLD SPACE TO DRAW',
-  back: 'V BACK',
+  openPaint: 'PRESS V TO PAINT THE WORLD',
+  openChange: 'PRESS V TO CHANGE THE WORLD',
+  paint: 'SWIPE OVER A FLOWER TO PAINT IT',
+  grab: (kind) => `CLICK A ${kind.toUpperCase()} AND MOVE IT`,
+  place: 'PUT IT WHERE YOU CAN JUMP ON IT',
+  aside: 'PUT IT OUT OF THE WAY',
+  crane: 'DRAW A CRANE IN THE BOX',
+  gift: 'DRAW A GIFT FOR THE OWL',
+  back: 'V = BACK',
+  width: 44,
 }
+
+const withBack = (text) => (text.length + 3 + HINTS.back.length <= HINTS.width ? `${text}   ${HINTS.back}` : `${text}\n${HINTS.back}`)
 
 const FREE_PLAY = [{ id: 'clouds', at: 0, until: Infinity, script: [{ t: 0, creative: true }] }]
 
@@ -1295,21 +1301,47 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     state.hint = director.hint ?? autoHint()
   }
 
-  function distanceTo(rect) {
-    const dx = Math.max(rect.x - cursor.x, 0, cursor.x - rect.x - rect.w)
-    const dy = Math.max(rect.y - cursor.y, 0, cursor.y - rect.y - rect.h)
+  function gapBetween(a, rect) {
+    const dx = Math.max(rect.x - (a.x + a.w), 0, a.x - (rect.x + rect.w))
+    const dy = Math.max(rect.y - (a.y + a.h), 0, a.y - (rect.y + rect.h))
     return Math.hypot(dx, dy)
   }
 
+  function nearest(from, things) {
+    let best = null
+    let distance = Infinity
+    for (const thing of things) {
+      const gap = gapBetween(from, thing)
+      if (gap < distance) {
+        distance = gap
+        best = thing
+      }
+    }
+    return { thing: best, distance }
+  }
+
   function autoHint() {
-    if (state.mode !== 'creative') return state.palette.visible && director.creative ? HINTS.open : null
-    if (carried) return HINTS.drop
     const movable = bodies.filter((b) => b.movable && !b.ghost)
-    const toBody = Math.min(Infinity, ...movable.map(distanceTo))
-    const toFlower = Math.min(Infinity, ...flowers.filter((f) => !f.painted).map(distanceTo))
-    if (state.drawing.active) return toBody <= T.hintReach ? HINTS.grab : HINTS.draw
-    if (toBody === Infinity && toFlower === Infinity) return HINTS.back
-    return toBody < toFlower ? HINTS.grab : HINTS.paint
+    const grey = flowers.filter((f) => !f.painted)
+    if (state.mode !== 'creative') {
+      if (!state.palette.visible || !director.creative || !player.visible) return null
+      const body = nearest(player, movable)
+      const flower = nearest(player, grey)
+      const box = state.drawing.active ? gapBetween(player, state.drawing) : Infinity
+      const closest = Math.min(body.distance, flower.distance, box)
+      if (closest > T.creativeFrameReach) return null
+      return flower.distance === closest ? HINTS.openPaint : HINTS.openChange
+    }
+    if (carried) return withBack(carried.kind === 'cloud' ? HINTS.place : HINTS.aside)
+    const point = { x: cursor.x, y: cursor.y, w: 0, h: 0 }
+    const body = nearest(point, movable)
+    const flower = nearest(point, grey)
+    if (state.drawing.active) {
+      if (body.distance <= T.hintReach) return withBack(HINTS.grab(body.thing.kind))
+      return withBack(entries[entryIndex]?.done?.gift ? HINTS.gift : HINTS.crane)
+    }
+    if (!body.thing && !flower.thing) return HINTS.back
+    return withBack(body.distance < flower.distance ? HINTS.grab(body.thing.kind) : HINTS.paint)
   }
 
   function cameraCenter() {
