@@ -484,7 +484,7 @@ function createScene(level) {
     drawFlowers(ctx, theme, state, flowers, camX)
     for (const b of state.bodies ?? []) {
       if (b.held || b.x + b.w < camX - 300 || b.x > camX + VIEW_W + 300) continue
-      if (b.kind !== 'crane') popped(ctx, b, state.time, () => drawBody(ctx, theme, b))
+      if (b.kind !== 'crane' && b.kind !== 'cloud') popped(ctx, b, state.time, () => drawBody(ctx, theme, b))
     }
     ctx.restore()
   }
@@ -521,7 +521,7 @@ function createScene(level) {
     for (const b of state.bodies ?? []) {
       if (!b.movable || b.held) continue
       fill(ctx, box(b.x - 5, b.y - 5, b.w + 10, b.h + 10, 9), PAL.cream, pulse)
-      drawBody(ctx, theme, b)
+      drawBody(ctx, b.kind === 'cloud' ? blend(COLOUR, NIGHT, clamp(state.night ?? 0, 0, 1)) : theme, b)
     }
     drawFlowers(ctx, theme, state, flowers, state.camera.x - 40, true)
   }
@@ -609,7 +609,10 @@ function createScene(level) {
     ctx.save()
     ctx.translate(-camX, -camY)
     const bright = blend(COLOUR, NIGHT, night)
-    for (const b of state.bodies ?? []) if (b.kind === 'crane') drawCrane(ctx, bright, b, state)
+    for (const b of state.bodies ?? []) {
+      if (b.kind === 'crane') drawCrane(ctx, bright, b, state)
+      else if (b.kind === 'cloud' && !b.held) drawBody(ctx, bright, b)
+    }
     if (state.bucket?.visible) bucket(ctx, COLOUR, state.bucket.x, state.bucket.y, state.time)
     if (flooded && state.bucket) {
       const base = state.bucket.y + 32
@@ -736,7 +739,7 @@ function createScene(level) {
       fill(ctx, box(b.x - 5 + nudge, b.y - 5, b.w + 10, b.h + 10, 9), blocked ? PAL.coral : PAL.cream, blocked ? 0.55 : 0.4)
       ctx.save()
       ctx.translate(nudge, 0)
-      drawBody(ctx, theme, b)
+      drawBody(ctx, b.kind === 'cloud' ? bright : theme, b)
       ctx.restore()
     }
     if (state.drawing?.active) {

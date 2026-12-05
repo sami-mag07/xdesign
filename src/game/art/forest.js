@@ -458,6 +458,7 @@ export function cloudPlatform(ctx, th, x, y, w, h) {
   disc(x + w * 0.56, y + h * 0.2, h * 0.5)(ctx)
   disc(x + w * 0.78, y + h * 0.36, h * 0.36)(ctx)
   ctx.fill()
+  fill(ctx, box(x + 5, y + 1, w - 10, 4, 2), th.ink([246, 242, 255]))
 }
 
 export function bucket(ctx, th, x, y, time = 0) {
