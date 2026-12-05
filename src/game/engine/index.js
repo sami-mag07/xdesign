@@ -172,7 +172,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     grabbing: false,
     mood: 'neutral',
     visible: true,
-    character: character?.id ?? 'pawn',
+    character: character?.id ?? 'lovabelle',
   }
 
   const thrownIds = new Set()

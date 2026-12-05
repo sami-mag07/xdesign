@@ -36,19 +36,37 @@ for (const c of characters) {
   load(entry, ['svg', 'png'])
 }
 
-function placeholder(ctx, tone) {
-  const body = box(-PLACEHOLDER_WIDTH / 2, -HEIGHT, PLACEHOLDER_WIDTH, HEIGHT, 15)
-  fill(ctx, body, tone)
-  face(ctx, body, -1.4, -0.4, mix(tone, PAL.ink, 0.22))
-  face(ctx, body, 4, 2, mix(tone, [255, 255, 255], 0.5))
+const EGG = (ctx, ox = 0, oy = 0) => {
+  const w = PLACEHOLDER_WIDTH / 2
+  ctx.moveTo(-w + ox, -15 + oy)
+  ctx.bezierCurveTo(-w + ox, -36 + oy, -w * 0.72 + ox, -HEIGHT + oy, ox, -HEIGHT + oy)
+  ctx.bezierCurveTo(w * 0.72 + ox, -HEIGHT + oy, w + ox, -36 + oy, w + ox, -15 + oy)
+  ctx.bezierCurveTo(w + ox, -4 + oy, w * 0.66 + ox, oy, ox, oy)
+  ctx.bezierCurveTo(-w * 0.66 + ox, oy, -w + ox, -4 + oy, -w + ox, -15 + oy)
+  ctx.closePath()
 }
 
-export function figureShadowWidth(id) {
-  return entries.has(id) ? 1.25 : 1
+function placeholder(ctx, tone) {
+  const dark = mix(tone, PAL.ink, 0.28)
+  fill(ctx, box(-12, -5, 9, 7, 3.5), dark)
+  fill(ctx, box(3, -5, 9, 7, 3.5), dark)
+  fill(ctx, EGG, tone)
+  face(ctx, EGG, -1.6, -0.5, mix(tone, PAL.ink, 0.2))
+  face(ctx, EGG, 4, 2.5, mix(tone, [255, 255, 255], 0.55))
+}
+
+const fallbackId = () => entries.keys().next().value
+
+export function figureReach(id) {
+  const entry = entries.get(id) ?? entries.get(fallbackId())
+  if (!entry) return 11
+  const img = entry.image
+  const ratio = img && img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : null
+  return (img ? Math.min(MAX_WIDTH, HEIGHT * (ratio ?? 1)) : PLACEHOLDER_WIDTH) / 2 - 2
 }
 
 export function figure(ctx, id, x, feet, squash, facing, time, mood = 'neutral', tilt = 0, still = true) {
-  const entry = entries.get(id)
+  const entry = entries.get(id) ?? entries.get(fallbackId())
   if (!entry) {
     pawn(ctx, x, feet, squash, facing, time, mood, id, tilt)
     return

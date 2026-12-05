@@ -7,7 +7,7 @@ import {
 } from './forest.js'
 import { drawSkyLayer, drawFarLayer, drawMidLayer, drawNearLayer, drawShaftLayer, drawFrontLayer } from './scenery.js'
 import { createPaintMask } from './mask.js'
-import { figure } from './figures.js'
+import { figure, figureReach } from './figures.js'
 
 const VIEW_W = 640
 const VIEW_H = 486
@@ -674,10 +674,11 @@ function createScene(level) {
     if (shown && floorY < worldH + 100) pawnShadow(ctx, px + night * 7, floorY, floorY - feet, 0.26 + night * 0.2, 1 + night * 0.7)
     const tilt = player.onGround ? 0 : clamp(player.vx / 200, -1, 1) * 0.08
     const facing = creative && cursor ? (cursor.x < px ? -1 : 1) : player.facing < 0 ? -1 : 1
+    const reach = figureReach(player.character)
     const squash = clamp(player.squash ?? 1, 0.5, 1.5)
-    const aim = cursor ? Math.atan2(cursor.y - (feet - 15 * squash), cursor.x - (px + facing * 11)) - Math.PI / 2 : facing * -1.1
+    const aim = cursor ? Math.atan2(cursor.y - (feet - 15 * squash), cursor.x - (px + facing * reach)) - Math.PI / 2 : facing * -1.1
     if (shown) figure(ctx, player.character ?? 'pawn', px, feet, squash, facing, state.time, player.mood ?? 'neutral', tilt, player.onGround && Math.abs(player.vx ?? 0) < 8)
-    if (shown && creative) drawBrush(ctx, px + facing * 11, feet - 15 * squash, 0.5, aim, paint, false, state.time, 36)
+    if (shown && creative) drawBrush(ctx, px + facing * reach, feet - 15 * squash, 0.5, aim, paint, false, state.time, 36)
 
     if (night > 0.6) {
       const show = (night - 0.6) / 0.4
@@ -787,7 +788,7 @@ function createScene(level) {
     if (creative) {
       drawCreative(ctx, state, flowers, theme)
       if (shown) figure(ctx, player.character ?? 'pawn', px, feet, squash, facing, state.time, player.mood ?? 'neutral', tilt, player.onGround && Math.abs(player.vx ?? 0) < 8)
-      if (shown) drawBrush(ctx, px + facing * 11, feet - 15 * squash, 0.5, aim, paint, false, state.time, 36)
+      if (shown) drawBrush(ctx, px + facing * reach, feet - 15 * squash, 0.5, aim, paint, false, state.time, 36)
     }
     for (const b of state.bodies ?? []) {
       if (!b.held) continue

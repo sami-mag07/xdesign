@@ -1,5 +1,6 @@
 import { PAL, COLOUR, GREY_BACK, GREY_NEAR, GREY_PLAY, mix, rng, makeCanvas, floor, pawn, pawnShadow, buildOverlay, buildStamp, stamp, createMatte } from './kit.js'
 import { FAR_DIP, MID_DIP } from './scenery.js'
+import { figure } from './figures.js'
 import { sky, hills, HILL_FAR, HILL_NEAR, FAR_TREES, canopy, tree, shaft, bigTree, flower, mushroom, fern, blades, leafBranch, owl, FLOWER_TONES } from './forest.js'
 
 const W = 640
@@ -200,7 +201,7 @@ export function drawLookTest(ctx, timeSeconds) {
   ctx.translate(-cam, 0)
   owl(ctx, 452, 152, time, { mood: 'smug', vacuum: true, facing: -1 })
   pawnShadow(ctx, hop.x, GROUND, hop.lift)
-  pawn(ctx, hop.x, GROUND - hop.lift, hop.squash, hop.face, time, 'happy', 'pawn', hop.tilt)
+  figure(ctx, null, hop.x, GROUND - hop.lift, hop.squash, hop.face, time, 'happy', hop.tilt, false)
   ctx.restore()
 
   ctx.drawImage(scene.front, -M - cam * 1.5, 0)

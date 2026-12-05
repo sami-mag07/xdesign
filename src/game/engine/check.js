@@ -1107,20 +1107,58 @@ function characterChecks() {
     }
     return contact ? (engine.state.bodies[0].x - contact.x) / (5 - contact.t) : 0
   }
-  const pip = jumpOf(byId.pawn)
-  const boing = jumpOf(byId.spring)
-  metric('Pip: jump height and width', `${fmt(pip.height)} / ${fmt(pip.width)}`, 'px')
-  metric('Boing with double jump: height and width', `${fmt(boing.height)} / ${fmt(boing.width)}`, 'px')
-  check('characters: state names the character', pip.id === 'pawn' && boing.id === 'spring')
-  check('characters: the double jump goes higher and further', boing.height > pip.height + 40 && boing.width > pip.width + 60)
-  const pipPush = pushOf(byId.pawn, 'crate', 32)
-  const brickPush = pushOf(byId.strong, 'crate', 32)
-  metric('push speed, Pip and Brick', `${fmt(pipPush)} / ${fmt(brickPush)}`, 'px/s')
-  check('characters: the strong one pushes faster', brickPush > pipPush * 1.4)
-  const pipPlank = pushOf(byId.pawn, 'plank', 96)
-  const brickPlank = pushOf(byId.strong, 'plank', 96)
-  metric('plank shoved by Pip and Brick', `${fmt(pipPlank)} / ${fmt(brickPlank)}`, 'px/s')
-  check('characters: only the strong one can shove a plank', pipPlank === 0 && brickPlank > 40)
+  const plain = jumpOf(byId.lovabelle)
+  const schnatti = jumpOf(byId.schnatti)
+  metric('Lovabelle, plain jump: height and width', `${fmt(plain.height)} / ${fmt(plain.width)}`, 'px')
+  metric('Schnatti with double jump: height and width', `${fmt(schnatti.height)} / ${fmt(schnatti.width)}`, 'px')
+  check('characters: state names the character', plain.id === 'lovabelle' && schnatti.id === 'schnatti')
+  check('characters: Schnatti\'s double jump goes higher and further', schnatti.height > plain.height + 40 && schnatti.width > plain.width + 60)
+  const plainPush = pushOf(byId.lovabelle, 'crate', 32)
+  const dockPush = pushOf(byId.dock, 'crate', 32)
+  metric('push speed, Lovabelle and Dock', `${fmt(plainPush)} / ${fmt(dockPush)}`, 'px/s')
+  check('characters: Dock pushes faster', dockPush > plainPush * 1.4)
+  const plainPlank = pushOf(byId.lovabelle, 'plank', 96)
+  const dockPlank = pushOf(byId.dock, 'plank', 96)
+  metric('plank shoved by Lovabelle and Dock', `${fmt(plainPlank)} / ${fmt(dockPlank)}`, 'px/s')
+  check('characters: only Dock can shove a plank', plainPlank === 0 && dockPlank > 40)
+
+  const craneLevel = () =>
+    makeLevel({
+      bodies: [{ id: 'p1', kind: 'plank', x: 640, y: FLOOR - 96, w: 32, h: 96, movable: true }],
+      beats: [{ id: 'planks', at: 0, until: 60, script: [{ t: 0, creative: true }, { t: 0.2, drawing: { x: 420, y: 80, w: 320, h: 200 } }] }],
+    })
+  const drawn = (character, width) => {
+    const d = driver(craneLevel(), { character })
+    d.tick('', null, 30)
+    d.tap('V')
+    d.scribble(460, 120, width, 3)
+    d.tick('', null, 10)
+    return d.count('crane')
+  }
+  const half = [drawn(byId.lovabelle, 80), drawn(byId.schnatti, 80), drawn(byId.lovabelle, 50), drawn(byId.schnatti, 150)]
+  check('characters: Lovabelle calls the crane with half the drawing (240 px), others need 400', half.join() === '1,0,0,1', `crane events ${half.join(' ')}`)
+
+  const brushed = (character, stroke) => {
+    const d = driver(makeLevel({ spawnX: 500, flowers: [{ id: 'f', x: 420, y: FLOOR - 32 }] }), { character })
+    d.tick('', null, 20)
+    d.tap('V')
+    const f = d.state.flowers[0]
+    if (stroke) {
+      d.at(f.x - 12, f.y + 1, false, 20)
+      for (let i = 0; i <= 14; i++) d.at(f.x - 12 + i * 4, f.y + 1, true, 1)
+    } else {
+      d.at(f.x + 1, f.y + 1, false, 20)
+      d.at(f.x + 1, f.y + 1, true, 2)
+    }
+    d.at(f.x + 60, f.y - 40, false, 2)
+    return f
+  }
+  const figDab = brushed(byId.fig, false)
+  const plainDab = brushed(byId.lovabelle, false)
+  const figEdge = brushed(byId.fig, true)
+  const plainEdge = brushed(byId.lovabelle, true)
+  metric('one dab in a flower corner, Lovabelle and Fig', `${fmt(plainDab.progress, 2)} / ${fmt(figDab.progress, 2)}`)
+  check('characters: Fig paints twice as wide, a stroke along the edge finishes a flower', figEdge.painted && !plainEdge.painted && figDab.progress > plainDab.progress * 2.5, `edge stroke ${fmt(plainEdge.progress, 2)} / ${fmt(figEdge.progress, 2)}`)
 }
 
 function storyRun() {
