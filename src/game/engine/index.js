@@ -38,11 +38,15 @@ export const TUNING = {
   cursorMargin: 6,
   flowerSize: 32,
   flowerMargin: 8,
-  flowerStroke: 120,
+  flowerCoverage: 0.6,
+  flowerCell: 4,
+  brushRadius: 9,
   strokeEvery: 0.1,
-  brushStepMax: 24,
-  creativeZoom: 1.5,
-  creativeDeadZone: 0.28,
+  creativeZoom: 1.3,
+  creativeFrameReach: 420,
+  creativeFrameMargin: 90,
+  creativeEdge: 0.15,
+  creativePan: 160,
   zoomFocusRate: 6,
   hintReach: 48,
   owlWidth: 64,
@@ -58,8 +62,10 @@ export const TUNING = {
   giftStrokeLength: 300,
   flowerPoints: 400,
   flowerPointStep: 2,
-  craneArrive: 0.6,
-  craneLift: 2.5,
+  craneArrive: 0.5,
+  craneLower: 0.35,
+  craneJerk: 0.15,
+  craneSwing: 1.9,
   craneWidth: 96,
   craneHeight: 128,
   throwTime: 0.7,
@@ -186,6 +192,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       oneWay: Boolean(rules.oneWay),
       movable: b.movable ?? false,
       held: false,
+      angle: 0,
       ghost: false,
       flight: null,
       returns: b.returns ?? false,
@@ -315,6 +322,8 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   let gifted = false
   let entered = false
   let brushing = null
+  const cover = new Map()
+  let frame = { x: 0, y: 0, zoom: 1 }
   if (paletteIndex != null) state.palette.index = paletteIndex % state.palette.colors.length
 
   const emit = (type, x, y, extra) => state.events.push({ type, x, y, ...extra })
@@ -773,19 +782,53 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     return true
   }
 
+  function frameCreative() {
+    const me = { x: player.x, y: player.y, w: player.w, h: player.h }
+    const things = [...flowers.filter((f) => !f.painted), ...bodies.filter((b) => b.movable && !b.ghost)]
+    if (state.drawing.active) things.push(state.drawing)
+    let best = null
+    let bestDistance = T.creativeFrameReach
+    for (const thing of things) {
+      const dx = Math.max(thing.x - (me.x + me.w), 0, me.x - (thing.x + thing.w))
+      const dy = Math.max(thing.y - (me.y + me.h), 0, me.y - (thing.y + thing.h))
+      const distance = Math.hypot(dx, dy)
+      if (distance < bestDistance) {
+        bestDistance = distance
+        best = thing
+      }
+    }
+    const left = Math.min(me.x, best?.x ?? me.x)
+    const right = Math.max(me.x + me.w, best ? best.x + best.w : 0)
+    const top = Math.min(me.y, best?.y ?? me.y)
+    const bottom = Math.max(me.y + me.h, best ? best.y + best.h : 0)
+    const fit = Math.min(VIEW.width / (right - left + 2 * T.creativeFrameMargin), VIEW.height / (bottom - top + 2 * T.creativeFrameMargin))
+    frame = { x: (left + right) / 2, y: (top + bottom) / 2, zoom: clamp(fit, 1, Math.min(T.creativeZoom, director.creativeZoom)) }
+  }
+
+  function cursorFromPointer() {
+    cursor.x = camera.x + pointerTarget.x / camera.zoom
+    cursor.y = camera.y + pointerTarget.y / camera.zoom
+  }
+
   function setMode(mode) {
     if (state.mode === mode) return
     if (mode === 'play') {
       if (carried && !tryDrop()) release(carried, carryOrigin.x, carryOrigin.y)
       endStroke()
+      brushing = null
       cursor.visible = false
     } else {
-      cursor.x = centerX(player)
-      cursor.y = player.y + player.h / 2
+      frameCreative()
+      pointerLive = Boolean(pointerTarget)
+      if (pointerLive) {
+        cursorFromPointer()
+      } else {
+        cursor.x = centerX(player)
+        cursor.y = player.y + player.h / 2
+      }
       cursor.px = cursor.x
       cursor.py = cursor.y
       cursor.visible = true
-      pointerLive = false
       actionDown = false
     }
     state.mode = mode
@@ -804,37 +847,79 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     const left = Math.min(...planks.map((b) => b.x))
     const right = Math.max(...planks.map((b) => b.x + b.w))
     const top = Math.min(...planks.map((b) => b.y))
-    const body = makeBody({ id: 'crane', kind: 'crane', x: (left + right) / 2 - T.craneWidth / 2, y: camera.y - T.craneHeight - 20, w: T.craneWidth, h: T.craneHeight }, 0)
+    const middle = (left + right) / 2
+    const restY = top - T.craneHeight - 40
+    const body = makeBody({ id: 'crane', kind: 'crane', x: middle - T.craneWidth / 2, y: Math.min(camera.y, restY) - T.craneHeight - 20, w: T.craneWidth, h: T.craneHeight }, 0)
     body.ghost = true
     body.px = body.x
     body.py = body.y
+    const lengths = new Map()
+    for (const line of strokes) lengths.set(line.color, (lengths.get(line.color) ?? 0) + strokeLength([line]))
+    body.color = [...lengths.entries()].sort((p, q) => q[1] - p[1])[0]?.[0] ?? state.palette.colors[state.palette.index]
+    body.hookX = middle
+    body.hookY = body.y + 34
     bodies.push(body)
     for (const plank of planks) {
       plank.ghost = true
       plank.vx = 0
       plank.vy = 0
     }
-    crane = { body, planks, time: 0, fromY: body.y, restY: top - T.craneHeight, offsets: planks.map((b) => b.y - (top - T.craneHeight)) }
+    crane = {
+      body,
+      planks,
+      time: 0,
+      fromY: body.y,
+      restY,
+      top,
+      middle,
+      side: middle >= centerX(player) ? 1 : -1,
+      offsets: planks.map((b) => ({ x: b.x + b.w / 2 - middle, y: b.y + b.h / 2 - top })),
+    }
     state.drawing.active = false
     endStroke()
-    emit('crane', centerX(body), crane.restY + T.craneHeight, { id: body.id })
+    emit('crane', centerX(body), restY + T.craneHeight, { id: body.id })
   }
 
   function stepCrane() {
     if (!crane) return
     crane.time += STEP
-    const { body, planks } = crane
-    if (crane.time <= T.craneArrive) {
-      body.y = mix(crane.fromY, crane.restY, ease(crane.time / T.craneArrive))
+    const { body, planks, top, middle, side } = crane
+    const t = crane.time
+    const grabAt = T.craneArrive + T.craneLower
+    if (t <= T.craneArrive) {
+      body.y = mix(crane.fromY, crane.restY, ease(t / T.craneArrive))
+      body.hookX = middle
+      body.hookY = body.y + 34
       return
     }
-    const k = clamp((crane.time - T.craneArrive) / T.craneLift, 0, 1)
-    const outY = Math.min(camera.y, crane.restY) - T.craneHeight - Math.max(...planks.map((b) => b.h)) - 40
-    body.y = mix(crane.restY, outY, k * k)
+    if (t <= grabAt) {
+      body.y = crane.restY
+      body.hookX = middle
+      body.hookY = mix(crane.restY + 34, top, ease((t - T.craneArrive) / T.craneLower))
+      return
+    }
+    const since = t - grabAt
+    const jerk = Math.min(1, since / T.craneJerk)
+    const lift = 10 * (1 - (1 - jerk) * (1 - jerk))
+    const u = clamp((since - T.craneJerk) / T.craneSwing, 0, 1)
+    const e = ease(u)
+    const leave = ease(clamp((u - 0.45) / 0.55, 0, 1))
+    body.y = crane.restY - leave * (crane.restY + 20 - (camera.y - 300))
+    const pivotY = body.y + 20
+    const rope = mix(top - lift - (crane.restY + 20), 24, e)
+    const swing = side * 1.25 * e
+    body.hookX = middle + rope * Math.sin(swing)
+    body.hookY = pivotY + rope * Math.cos(swing)
+    const angle = swing * 0.5 + side * 0.4 * Math.exp(-2.4 * since) * Math.sin(10 * since)
+    const cos = Math.cos(angle)
+    const sin = Math.sin(angle)
     planks.forEach((plank, i) => {
-      plank.y = body.y + crane.offsets[i]
+      const o = crane.offsets[i]
+      plank.x = body.hookX + o.x * cos - o.y * sin - plank.w / 2
+      plank.y = body.hookY + o.x * sin + o.y * cos - plank.h / 2
+      plank.angle = angle
     })
-    if (k < 1) return
+    if (u < 1) return
     for (const plank of planks) removeBody(plank)
     removeBody(body)
     strokes.length = 0
@@ -897,12 +982,33 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     if (flowerAt(cursor.x, cursor.y)) return
     if (state.drawing.active && inside(cursor.x, cursor.y, state.drawing) && strokes.reduce((n, s) => n + s.length, 0) < T.strokePoints) {
       stroke = [{ x: cursor.x, y: cursor.y }]
+      stroke.color = state.palette.colors[state.palette.index]
       strokes.push(stroke)
     }
   }
 
   function flowerAt(x, y) {
     return flowers.find((f) => inside(x, y, f, T.flowerMargin))
+  }
+
+  function dab(flower, x, y) {
+    let cells = cover.get(flower)
+    const n = Math.round(flower.w / T.flowerCell)
+    const m = Math.round(flower.h / T.flowerCell)
+    if (!cells) {
+      cells = new Uint8Array(n * m)
+      cover.set(flower, cells)
+    }
+    let filled = 0
+    for (let j = 0; j < m; j++) {
+      for (let i = 0; i < n; i++) {
+        const cx = (i + 0.5) * T.flowerCell
+        const cy = (j + 0.5) * T.flowerCell
+        if (Math.hypot(cx - x, cy - y) <= T.brushRadius) cells[j * n + i] = 1
+        filled += cells[j * n + i]
+      }
+    }
+    if (!flower.painted) flower.progress = Math.min(1, filled / cells.length / T.flowerCoverage)
   }
 
   function brush() {
@@ -915,17 +1021,20 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     const color = state.palette.colors[state.palette.index]
     const point = { x: cursor.x - flower.x, y: cursor.y - flower.y }
     const count = flower.strokes.reduce((n, line) => n + line.points.length, 0)
+    let from = point
     if (!brushing || brushing.flower !== flower || brushing.line.color !== color) {
       if (count >= T.flowerPoints) return
       brushing = { flower, line: { color, points: [point] } }
       flower.strokes.push(brushing.line)
-      return
+    } else {
+      from = brushing.line.points[brushing.line.points.length - 1]
+      const moved = Math.hypot(point.x - from.x, point.y - from.y)
+      if (moved < T.flowerPointStep) return
+      if (count < T.flowerPoints) brushing.line.points.push(point)
     }
-    const last = brushing.line.points[brushing.line.points.length - 1]
-    const moved = Math.hypot(point.x - last.x, point.y - last.y)
-    if (moved < T.flowerPointStep) return
-    if (count < T.flowerPoints) brushing.line.points.push(point)
-    flower.progress = Math.min(1, flower.progress + Math.min(T.brushStepMax, moved) / T.flowerStroke)
+    const span = Math.hypot(point.x - from.x, point.y - from.y)
+    const steps = Math.max(1, Math.ceil(span / 3))
+    for (let i = 1; i <= steps; i++) dab(flower, mix(from.x, point.x, i / steps), mix(from.y, point.y, i / steps))
     if (strokeClock <= 0) {
       strokeClock = T.strokeEvery
       emit('stroke', cursor.x, cursor.y, { id: flower.id })
@@ -963,10 +1072,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     if (kx || ky) pointerLive = false
     if (pointerTarget?.fresh) pointerLive = true
     if (pointerTarget) pointerTarget.fresh = false
-    if (pointerLive && pointerTarget) {
-      cursor.x = camera.x + pointerTarget.x / camera.zoom
-      cursor.y = camera.y + pointerTarget.y / camera.zoom
-    }
+    if (pointerLive && pointerTarget) cursorFromPointer()
     cursor.x = clamp(cursor.x, camera.x, camera.x + viewWidth())
     cursor.y = clamp(cursor.y, camera.y, camera.y + viewHeight())
 
@@ -1210,7 +1316,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     focusX += (centerX(player) - focusX) * (1 - Math.exp(-T.focusRate * STEP))
     look += (lookDir * T.lookAhead - look) * (1 - Math.exp(-T.lookRate * STEP))
     const creative = state.mode === 'creative'
-    const zoom = creative ? director.creativeZoom : director.cam?.zoom ?? 1
+    const zoom = creative ? frame.zoom : director.cam?.zoom ?? 1
     if (zoom !== zoomTo) {
       zoomFrom = camera.zoom
       zoomTo = zoom
@@ -1223,10 +1329,16 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     let aimX = centerX(player)
     let aimY = player.y + player.h * T.chestHeight
     if (creative) {
-      const slackX = (VIEW.width / zoomTo) * T.creativeDeadZone
-      const slackY = (VIEW.height / zoomTo) * T.creativeDeadZone
-      aimX = clamp(focusPX, cursor.x - slackX, cursor.x + slackX)
-      aimY = clamp(focusPY, cursor.y - slackY, cursor.y + slackY)
+      const edge = T.creativeEdge
+      const sx = (cursor.x - camera.x) / viewWidth()
+      const sy = (cursor.y - camera.y) / viewHeight()
+      const push = (v) => (v < edge ? -(edge - v) / edge : v > 1 - edge ? (v - (1 - edge)) / edge : 0)
+      const halfW = VIEW.width / frame.zoom / 2
+      const halfH = VIEW.height / frame.zoom / 2
+      frame.x = clamp(frame.x + clamp(push(sx), -1, 1) * T.creativePan * STEP, Math.min(halfW, level.width / 2), Math.max(level.width - halfW, level.width / 2))
+      frame.y = clamp(frame.y + clamp(push(sy), -1, 1) * T.creativePan * STEP, Math.min(halfH, level.height - halfH), Math.max(level.height - halfH, halfH))
+      aimX = frame.x
+      aimY = frame.y
     }
     const pull = 1 - Math.exp(-T.zoomFocusRate * STEP)
     focusPX += (aimX - focusPX) * pull
@@ -1292,9 +1404,15 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     p.visible = player.visible
     state.bodies.length = 0
     for (const b of bodies) {
-      if (!b.view) b.view = { id: b.id, kind: b.kind, x: b.x, y: b.y, w: b.w, h: b.h, movable: b.movable, held: false }
+      if (!b.view) b.view = { id: b.id, kind: b.kind, x: b.x, y: b.y, w: b.w, h: b.h, movable: b.movable, held: false, angle: 0 }
       place(b.view, b)
       b.view.held = b.held
+      b.view.angle = b.angle
+      if (b.kind === 'crane') {
+        b.view.color = b.color
+        b.view.hookX = b.hookX
+        b.view.hookY = b.hookY
+      }
       state.bodies.push(b.view)
     }
     place(state.owl, owl)
@@ -1308,6 +1426,10 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     place(state.camera, camera)
     state.camera.zoom = mix(camera.pzoom ?? camera.zoom, camera.zoom, alpha)
     state.camera.shake = camera.shake
+    if (state.mode === 'creative' && pointerLive && pointerTarget) {
+      state.cursor.x = state.camera.x + pointerTarget.x / state.camera.zoom
+      state.cursor.y = state.camera.y + pointerTarget.y / state.camera.zoom
+    }
   }
 
   function update(dt, input = idle) {

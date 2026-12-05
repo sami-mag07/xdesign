@@ -239,6 +239,27 @@ export function branch(ctx, th, x, y, w, h, trunkX) {
   ctx.fill()
 }
 
+export function stump(ctx, th, x, y, w, base) {
+  const bark = th.ink(mix(PAL.deep, PAL.ink, 0.25))
+  const cx = x + w / 2
+  const half = w * 0.36
+  fill(ctx, poly([[cx - half - 16, base + 8], [cx + half + 16, base + 8], [cx + half, y + 30], [cx + half, y + 6], [cx - half, y + 6], [cx - half, y + 30]], 8), bark)
+  fill(ctx, poly([[cx + half - 4, y + 64], [cx + half + 40, y + 34], [cx + half + 44, y + 44], [cx + half - 4, y + 84]], 4), bark)
+  ctx.fillStyle = css(th.ink(PAL.petrol))
+  ctx.beginPath()
+  ctx.ellipse(cx + half + 48, y + 30, 22, 13, -0.4, 0, Math.PI * 2)
+  ctx.ellipse(cx + half + 62, y + 46, 15, 9, 0.3, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = css(th.ink([196, 170, 130]))
+  ctx.beginPath()
+  ctx.ellipse(cx, y + 7, half + 3, 8, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = css(th.ink([160, 130, 104]))
+  ctx.beginPath()
+  ctx.ellipse(cx - 3, y + 7, half * 0.5, 4, 0, 0, Math.PI * 2)
+  ctx.fill()
+}
+
 export function bush(ctx, th, x, base, r, tone) {
   ctx.fillStyle = css(th.ink(tone))
   ctx.beginPath()
@@ -525,13 +546,13 @@ export function owl(ctx, x, y, time, o = {}) {
   ctx.rotate(lean)
 
   ctx.rotate(-lean)
-  const canX = perched ? -50 : o.vacuum ? -6 : 0
+  const canX = perched ? -30 : o.vacuum ? -6 : 0
   const canY = perched ? 11 : 44
   fill(ctx, box(canX - 19, canY, 38, 24, 11), PAL.coral)
   fill(ctx, disc(canX - 10, canY + 25, 5), PAL.ink)
   fill(ctx, disc(canX + 10, canY + 25, 5), PAL.ink)
-  const nozzleX = perched ? -84 : o.vacuum ? 56 : 44
-  const nozzleY = perched ? 24 : o.vacuum ? 22 + Math.sin(time * 31) * 0.8 : 36
+  const nozzleX = perched ? -58 : o.vacuum ? 56 : 44
+  const nozzleY = perched ? 2 : o.vacuum ? 22 + Math.sin(time * 31) * 0.8 : 36
   stroke(ctx, PAL.ink, 5, c => {
     c.moveTo(canX + (perched ? -16 : 16), canY + 10)
     if (perched) c.bezierCurveTo(canX - 34, canY - 8, nozzleX + 14, nozzleY - 16, nozzleX + 4, nozzleY + 2)

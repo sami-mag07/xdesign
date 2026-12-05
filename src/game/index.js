@@ -69,7 +69,7 @@ export function mountGame(container) {
   const lookOnly = params.has('look') && lookModule?.drawLookTest
   const levels = params.has('testlevel') || !levelModule?.levels ? [testLevel] : levelModule.levels
   const level = levels[0]
-  const renderer = artModule?.createRenderer?.({ level })
+  const renderer = artModule?.createRenderer?.({ level, levels })
   const menu = { characters, index: 0, time: 0 }
   let engine = null
   const start = () => {

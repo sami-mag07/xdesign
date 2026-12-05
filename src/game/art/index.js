@@ -3,7 +3,7 @@ import {
   css, mix, rng, makeCanvas, fill, box, disc, ground, pile, crate, pawn, pawnShadow, buildOverlay, createMatte,
 } from './kit.js'
 import {
-  bigTree, branch, fern, leafBranch, flower, flowerHead, flowerPose, mushroom, log, cloudPlatform, towerCrane, hut, bucket, owl, animal, driftLeaf, FLOWER_TONES,
+  bigTree, branch, stump, fern, leafBranch, flower, flowerHead, flowerPose, mushroom, log, cloudPlatform, towerCrane, hut, bucket, owl, animal, driftLeaf, FLOWER_TONES,
 } from './forest.js'
 import { drawSkyLayer, drawFarLayer, drawMidLayer, drawNearLayer, drawShaftLayer, drawFrontLayer } from './scenery.js'
 import { createPaintMask } from './mask.js'
@@ -77,6 +77,11 @@ function drawPlay(ctx, th, level) {
     bigTree(ctx, th, level.tree.x, level.tree.y + 12, Math.max(330, level.tree.y - top + 70))
   }
   for (const s of perches) branch(ctx, th, s.x, s.y, s.w, s.h, level.tree ? level.tree.x : s.x + s.w / 2)
+  if (level.perch) {
+    const cx = level.perch.x + level.perch.w / 2
+    const under = level.solids.filter(o => !o.oneWay && o.x <= cx && o.x + o.w >= cx && o.y >= level.perch.y).map(o => o.y)
+    stump(ctx, th, level.perch.x, level.perch.y, level.perch.w, under.length ? Math.min(...under) : worldH)
+  }
   for (const s of level.solids) {
     if (s.oneWay) continue
     const grounded = s.y + s.h >= worldH - SOLID_FLOOR_GAP
