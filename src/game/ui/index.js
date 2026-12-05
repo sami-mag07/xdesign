@@ -72,14 +72,35 @@ function drawBubble(ctx, state) {
   lines.forEach((l, i) => text(ctx, l, x + width / 2, y + 15 + i * 14, size, INK))
 }
 
+const NEAR = 170
+
+function nearTarget(state) {
+  const p = state.player
+  if (!p) return false
+  const px = p.x + p.w / 2
+  const close = (x, w = 0) => px > x - NEAR && px < x + w + NEAR
+  for (const f of state.flowers ?? []) if (!f.painted && close(f.x, f.w ?? 32)) return true
+  for (const b of state.buds ?? []) if (!b.painted && close(b.x, b.w ?? 32)) return true
+  for (const b of state.bodies ?? []) if (b.movable && !b.background && close(b.x, b.w)) return true
+  const d = state.drawing
+  if (d?.active && close(d.x, d.w)) return true
+  return false
+}
+
+function offersV(state) {
+  if (state.mode === 'creative' || state.locked) return false
+  if (state.sign?.visible && state.sign.key && state.sign.key !== 'V') return true
+  return nearTarget(state)
+}
+
 function hintFor(state) {
-  if (state.hint) return state.hint
+  if (state.hint) return /^PRESS V/.test(state.hint) && !nearTarget(state) ? null : state.hint
   if (state.bubble?.who === 'hint') return state.bubble.text
   if (state.mode === 'creative') {
     if (state.drawing?.active) return 'HOLD SPACE TO DRAW   V OR ESC BACK'
     return state.cursor?.holding ? 'SPACE DROP   V OR ESC BACK' : 'HOLD SPACE AND MOVE TO PAINT   V OR ESC BACK'
   }
-  if (state.palette?.visible && !state.locked) return 'PRESS V TO PAINT'
+  if (state.palette?.visible && !state.locked && nearTarget(state)) return 'PRESS V TO PAINT'
   return null
 }
 
@@ -100,8 +121,7 @@ function drawHint(ctx, state) {
 
 function drawSign(ctx, state) {
   if (state.mode === 'creative' || state.player?.visible === false) return
-  const offered = state.sign?.visible || /PRESS V/.test(hintFor(state) ?? '')
-  if (!offered) return
+  if (!offersV(state)) return
   const key = state.sign?.visible && state.sign.key ? state.sign.key : 'V'
   const zoom = state.camera.zoom || 1
   const head = toScreen(state, state.player.x + state.player.w / 2, state.player.y)
@@ -238,6 +258,28 @@ function drawFlowerProgress(ctx, state) {
   }
 }
 
+let cardLevel = null
+let cardUntil = 0
+const TITLES = ['LEVEL 1', 'LEVEL 2']
+
+function drawLevelCard(ctx, state) {
+  if (cardLevel === null) cardLevel = state.level ?? 0
+  if ((state.level ?? 0) !== cardLevel) {
+    cardLevel = state.level ?? 0
+    cardUntil = state.time + 3
+  }
+  const left = cardUntil - state.time
+  if (left <= 0) return
+  const fade = Math.min(1, left / 0.5, (3 - left) / 0.3)
+  ctx.globalAlpha = Math.max(0, fade)
+  ctx.fillStyle = NAVY
+  ctx.fillRect(0, 0, W, H)
+  text(ctx, TITLES[cardLevel] ?? `LEVEL ${cardLevel + 1}`, W / 2 + 3, 208 + 3, 30, '#070d2c')
+  text(ctx, TITLES[cardLevel] ?? `LEVEL ${cardLevel + 1}`, W / 2, 208, 30, GOLD)
+  if (state.levelName) text(ctx, state.levelName.toUpperCase(), W / 2, 262, 12, MINT)
+  ctx.globalAlpha = 1
+}
+
 export function drawHud(ctx, state) {
   ctx.save()
   ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -248,6 +290,7 @@ export function drawHud(ctx, state) {
   drawFlowerProgress(ctx, state)
   drawPalette(ctx, state)
   drawHint(ctx, state)
+  drawLevelCard(ctx, state)
   ctx.restore()
 }
 
