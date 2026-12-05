@@ -477,47 +477,61 @@ export function bucket(ctx, th, x, y, time = 0) {
   fill(ctx, box(cx - 16, base - 25, 32, 5, 2.5), th.ink(PAL.cream))
 }
 
-const OWL = { body: [30, 36, 66], lit: [50, 60, 98], wing: [19, 23, 46], belly: [104, 118, 152], bone: [204, 196, 178], eye: PAL.coral }
+const OWL = { body: [34, 44, 74], lit: [56, 70, 106], wing: [22, 28, 52], belly: [122, 144, 170], veil: [172, 194, 202], bone: [214, 206, 186], eye: [226, 214, 84] }
 const OWL_BODY = (ctx, ox = 0, oy = 0) => {
-  ctx.moveTo(26 + ox, 10 + oy)
-  ctx.ellipse(ox, 10 + oy, 26, 26, 0, 0, Math.PI * 2)
+  ctx.moveTo(28 + ox, 10 + oy)
+  ctx.ellipse(ox, 10 + oy, 28, 27, 0, 0, Math.PI * 2)
   ctx.closePath()
 }
 const OWL_HEAD = (ctx, ox = 0, oy = 0) => {
-  ctx.moveTo(28 + ox, -14 + oy)
-  ctx.ellipse(ox, -14 + oy, 28, 22, 0, 0, Math.PI * 2)
+  ctx.moveTo(31 + ox, -13 + oy)
+  ctx.ellipse(ox, -13 + oy, 31, 24, 0, 0, Math.PI * 2)
   ctx.closePath()
 }
 
 function owlFace(ctx, mood, look) {
+  ctx.fillStyle = css(OWL.veil)
+  ctx.beginPath()
+  disc(-11.5, -13, 14.5)(ctx)
+  disc(11.5, -13, 14.5)(ctx)
+  poly([[-13, -4], [13, -4], [0, 9]], 3)(ctx)
+  ctx.fill()
   if (mood === 'scared') {
     ctx.fillStyle = css(PAL.cream)
     ctx.beginPath()
-    disc(-10.5, -14, 11.5)(ctx)
-    disc(10.5, -14, 11.5)(ctx)
+    disc(-11.5, -14, 10.5)(ctx)
+    disc(11.5, -14, 10.5)(ctx)
     ctx.fill()
-    fill(ctx, disc(-10.5, -13.5, 3), PAL.ink)
-    fill(ctx, disc(10.5, -13.5, 3), PAL.ink)
-    fill(ctx, poly([[-5, -5], [5, -5], [0, 1]], 1.5), OWL.bone)
-    fill(ctx, poly([[-4, 4], [4, 4], [0, 9]], 1.5), OWL.bone)
+    fill(ctx, disc(-11.5, -13.5, 3), PAL.ink)
+    fill(ctx, disc(11.5, -13.5, 3), PAL.ink)
+    fill(ctx, poly([[-4, -4], [4, -4], [0, 1]], 1.5), OWL.bone)
+    fill(ctx, poly([[-3.5, 3.5], [3.5, 3.5], [0, 8]], 1.5), OWL.bone)
     return
   }
   const angry = mood === 'angry'
   for (const side of [-1, 1]) {
     const shut = !angry && side > 0 ? 2.5 : 0
-    fill(ctx, poly([[side * 22, -21], [side * 3, -17], [side * 3, -8], [side * 11, -4], [side * 22, -9]], 2), OWL.eye)
-    fill(ctx, disc(side * 10.5 + look, -10.5 + shut * 0.4, 2.2), PAL.cream)
-    fill(ctx, poly([[side * 30, -34], [0, -30], [0, (angry ? -8.5 : -11.5) + shut], [side * 30, (angry ? -21 : -19) + shut]], 1), OWL.body)
+    fill(ctx, poly([[side * 22, -20], [side * 4, -17], [side * 4, -9], [side * 11, -5], [side * 22, -9]], 2.5), OWL.eye)
+    fill(ctx, disc(side * 11 + look, -10.5 + shut * 0.4, 2.4), PAL.ink)
   }
+  ctx.save()
+  ctx.beginPath()
+  OWL_HEAD(ctx)
+  ctx.clip()
+  for (const side of [-1, 1]) {
+    const shut = !angry && side > 0 ? 2.5 : 0
+    fill(ctx, poly([[side * 34, -40], [0, -36], [0, (angry ? -9 : -12) + shut], [side * 34, (angry ? -21 : -19) + shut]], 1), OWL.body)
+  }
+  ctx.restore()
   if (angry) {
-    fill(ctx, poly([[-6, -5], [6, -5], [5, 11], [-5, 11]], 2), [150, 52, 60])
-    fill(ctx, poly([[-7.5, -7], [7.5, -7], [4, 1], [0, 4], [-4, 1]], 1.5), OWL.bone)
-    fill(ctx, poly([[-5.5, 8], [5.5, 8], [0, 14]], 1.5), OWL.bone)
+    fill(ctx, poly([[-5, -5], [5, -5], [4, 9], [-4, 9]], 2), [30, 26, 46])
+    fill(ctx, poly([[-6, -7], [6, -7], [3.5, 0], [0, 3], [-3.5, 0]], 1.5), OWL.bone)
+    fill(ctx, poly([[-4.5, 6.5], [4.5, 6.5], [0, 11.5]], 1.5), OWL.bone)
   } else {
-    fill(ctx, poly([[-6.5, -7], [6.5, -7], [4.5, 2], [0.5, 9], [-3.5, 2]], 1.5), OWL.bone)
-    stroke(ctx, OWL.bone, 2, c => {
-      c.moveTo(3, 9.5)
-      c.quadraticCurveTo(9, 10, 14, 4.5)
+    fill(ctx, poly([[-5, -7], [5, -7], [3.5, 0], [0.5, 6], [-2.5, 0]], 1.5), OWL.bone)
+    stroke(ctx, OWL.body, 2, c => {
+      c.moveTo(3, 6.5)
+      c.quadraticCurveTo(8, 7, 12, 2.5)
     })
   }
 }
@@ -546,7 +560,8 @@ export function owl(ctx, x, y, time, o = {}) {
   ctx.rotate(-lean)
   const canX = perched ? -30 : o.vacuum ? -6 : 0
   const canY = perched ? 11 : 44
-  fill(ctx, box(canX - 19, canY, 38, 24, 11), PAL.coral)
+  fill(ctx, box(canX - 19, canY, 38, 24, 11), TONE.metal)
+  fill(ctx, box(canX - 19, canY + 8, 38, 5, 0), mix(TONE.metal, PAL.ink, 0.35))
   fill(ctx, disc(canX - 10, canY + 25, 5), PAL.ink)
   fill(ctx, disc(canX + 10, canY + 25, 5), PAL.ink)
   const nozzleX = perched ? -58 : o.vacuum ? 56 : 44
@@ -585,12 +600,12 @@ export function owl(ctx, x, y, time, o = {}) {
   face(ctx, OWL_BODY, 4, 2.5, OWL.lit)
   ctx.fillStyle = css(OWL.belly)
   ctx.beginPath()
-  ctx.ellipse(0, 19, 13, 12, 0, 0, Math.PI * 2)
+  ctx.ellipse(0, 19, 17, 15, 0, 0, Math.PI * 2)
   ctx.fill()
 
   ctx.rotate(headTilt)
-  fill(ctx, poly([[-27, -16], [-31, -54], [-7, -30]], 2), OWL.body)
-  fill(ctx, poly([[27, -16], [31, -54], [7, -30]], 2), OWL.body)
+  fill(ctx, poly([[-30, -14], [-29, -42], [-8, -30]], 4), OWL.body)
+  fill(ctx, poly([[30, -14], [29, -42], [8, -30]], 4), OWL.body)
   fill(ctx, OWL_HEAD, OWL.body)
   face(ctx, OWL_HEAD, 3, 2.5, OWL.lit)
   owlFace(ctx, mood, mood === 'scared' ? 0 : 2)
