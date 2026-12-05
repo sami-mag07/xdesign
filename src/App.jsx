@@ -38,6 +38,11 @@ const DEBUG = new URLSearchParams(window.location.search).has('debug')
 // screen by touch (ScreenControls, a touch layer laid over the TV picture), with a home button
 // back out to the room.
 const APP = new URLSearchParams(window.location.search).has('app')
+const RAMP_MODES = [
+  ['ability', 'Pen for everyone'],
+  ['fields', 'Fields at walls'],
+  ['off', 'Off'],
+]
 const LEVEL_NAMES = ['The Grey Forest', "The Owl's Tree", 'The Broken Bridge', 'The Tall Wall', "The Owl's Storm"]
 if (APP) document.documentElement.classList.add('app-mode')
 
@@ -90,6 +95,12 @@ export default function App() {
   const [game, setGame] = useState(null)
   // the app's title card can start at any level (0 = level 1)
   const [startLevel, setStartLevel] = useState(0)
+  // which version of drawn ramps to test: the pen for every figure, the fields, or none (kept)
+  const [ramps, setRamps] = useState(() => localStorage.getItem('imaginate.ramps') ?? 'ability')
+  const pickRamps = (mode) => {
+    setRamps(mode)
+    localStorage.setItem('imaginate.ramps', mode)
+  }
   useEffect(() => {
     if (!ready) return
     hideBoot()
@@ -241,7 +252,7 @@ export default function App() {
   const feedEl = useMemo(() => document.createElement('div'), [])
   const feed =
     channel === 'game' ? (
-      <GameFeed touch={APP} onGame={setGame} startLevel={startLevel} />
+      <GameFeed touch={APP} onGame={setGame} startLevel={startLevel} pathMode={APP ? ramps : undefined} />
     ) : channel === 'logo' ? (
       <div className="labs tv-labs">
         <Intro key={`${logoTheme}-${logoTake}`} theme={logoTheme} />
@@ -340,6 +351,14 @@ export default function App() {
               >
                 <span className="app-level-n">{i + 1}</span>
                 <span className="app-level-name">{name}</span>
+              </button>
+            ))}
+          </div>
+          <div className="app-ramps" role="radiogroup" aria-label="Drawn ramps">
+            <span>Ramps</span>
+            {RAMP_MODES.map(([mode, label]) => (
+              <button key={mode} type="button" role="radio" aria-checked={ramps === mode} className={ramps === mode ? 'is-on' : ''} onClick={() => pickRamps(mode)}>
+                {label}
               </button>
             ))}
           </div>

@@ -21,6 +21,7 @@ const KEYS = {
   grab: ['ShiftLeft', 'ShiftRight', 'KeyX'],
   creative: ['KeyV'],
   power: ['KeyF'],
+  pen: ['KeyR'],
   back: ['Escape'],
   action: ['Space'],
   start: ['Enter', 'NumpadEnter'],
@@ -63,6 +64,9 @@ export function mountGame(container, options = {}) {
   // options.touch: the iPad app. Hints name the finger and buttons instead of keys (see ui), and
   // a tap in the menu picks: left third previous figure, right third next, middle starts.
   const touch = Boolean(options.touch)
+  // drawn ramps: 'ability' (a ramp pen for every figure, with a cooldown), 'fields' (only in marked
+  // fields at big obstacles) or 'off'; from options or ?ramps=
+  const pathMode = options.pathMode ?? new URLSearchParams(window.location.search).get('ramps') ?? 'ability'
   uiModule?.setTouch?.(touch)
   const canvas = document.createElement('canvas')
   canvas.width = SCREEN.width
@@ -82,7 +86,7 @@ export function mountGame(container, options = {}) {
   const menu = { characters, index: 0, time: 0, level: { number: from + 1, name: level.name ?? '' } }
   let engine = null
   const start = () => {
-    engine = createEngine({ level, levels, character: characters[menu.index] })
+    engine = createEngine({ level, levels, character: characters[menu.index], pathMode })
   }
   if (options.character) menu.index = Math.max(0, characters.findIndex((c) => c.id === options.character))
   if (!uiModule?.drawMenu || params.has('nomenu') || options.menu === false) start()
@@ -179,6 +183,7 @@ export function mountGame(container, options = {}) {
         grab: pressed('grab'),
         creative: pressed('creative'),
         power: pressed('power'),
+        pen: pressed('pen'),
         action: pressed('action'),
         back: pressed('back'),
         pick: KEYS.pick.findIndex((k) => held.has(k)) + 1 || null,
@@ -223,6 +228,7 @@ export function mountGame(container, options = {}) {
         palette: state.palette?.visible ? state.palette : null,
         canPaint: Boolean(state.canPaint),
         powerReady: Boolean(state.power?.ready),
+        pen: state.pen,
       }
     },
     destroy() {

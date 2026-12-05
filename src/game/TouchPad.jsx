@@ -30,6 +30,12 @@ const ICONS = {
   ),
   play: <path d="M17 10 L37 24 L17 38 Z" className="fill" />,
   power: <path d="M27 5 L12 27 L22 27 L19 43 L36 19 L26 19 Z" className="fill" />,
+  ramp: (
+    <>
+      <path d="M7 38 Q20 34 41 12" className="line" />
+      <path d="M33 11 L42 10 L41 19" className="line" />
+    </>
+  ),
 }
 
 function Icon({ name }) {
@@ -155,6 +161,30 @@ function Tap({ game, code, icon, label, className = '', children }) {
   )
 }
 
+// The ramp pen: pick it, draw one line anywhere, the line becomes a path to walk on, then it cools
+// down (the ring fills back up, the seconds left in the middle).
+function PenButton({ game, pen }) {
+  const left = Math.ceil(pen.cooldown)
+  const share = pen.ready ? 1 : 1 - pen.cooldown / pen.total
+  return (
+    <button
+      type="button"
+      aria-label={pen.ready ? 'Ramp pen' : `Ramp pen, ready in ${left} seconds`}
+      aria-pressed={pen.active}
+      className={`tp-btn tp-pen ${pen.active ? 'is-on' : ''} ${pen.ready ? '' : 'is-cooling'}`}
+      style={{ '--cool': `${share * 360}deg` }}
+      onPointerDown={(e) => {
+        e.preventDefault()
+        if (!pen.ready) return
+        game.press('KeyR', true)
+        setTimeout(() => game.press('KeyR', false), 90)
+      }}
+    >
+      {pen.ready ? <Icon name="ramp" /> : <span className="tp-pen-left">{left}</span>}
+    </button>
+  )
+}
+
 // a paint pot shaped like a dab of paint
 const BLOB = 'M24 4 C35 4 44 11 44 22 C44 33 37 44 25 44 C13 44 4 36 4 25 C4 13 12 4 24 4 Z'
 
@@ -192,7 +222,10 @@ function pick(view) {
   if (!view) return 'none'
   if (view.menu) return 'menu'
   if (view.finished) return 'none'
-  if (view.mode === 'creative') return `paint:${view.palette?.index ?? 0}:${view.palette?.colors?.join(',') ?? ''}`
+  if (view.mode === 'creative') {
+    const pen = view.pen ? `:pen${view.pen.active ? 1 : 0}${view.pen.ready ? 1 : 0}${Math.ceil(view.pen.cooldown)}` : ''
+    return `paint:${view.palette?.index ?? 0}:${view.palette?.colors?.join(',') ?? ''}${pen}`
+  }
   // the story can hold the figure still and still ask for painting (the "out of energy" beat)
   if (view.locked) return view.canPaint ? 'still:brush' : 'cutscene'
   return (view.canPaint ? 'play:brush' : 'play') + (view.powerReady ? ':power' : '')
@@ -252,6 +285,7 @@ export default function TouchPad({ game, visible, onHome }) {
       {show && kind === 'paint' && palette && (
         <div className="tp-cluster tp-right tp-paint" key="paint">
           <Pots game={game} palette={palette} />
+          {view.current?.pen && <PenButton game={game} pen={view.current.pen} />}
           <Tap game={game} code="Escape" icon="done" label="Done painting" className="tp-done" />
         </div>
       )}

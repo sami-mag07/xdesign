@@ -99,6 +99,7 @@ export function touchText(value) {
 }
 
 function hintFor(state) {
+  if (state.mode === 'creative' && state.pen?.active) return touch ? 'DRAW A RAMP OR A BRIDGE' : 'DRAW A RAMP OR A BRIDGE   R BACK'
   if (state.hint) return state.hint
   if (state.bubble?.who === 'hint') return state.bubble.text
   if (state.mode === 'creative') {

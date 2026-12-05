@@ -33,9 +33,14 @@ Build and install on an iPad: `ios/build.sh <device-udid>` (see the script's hea
   Pieces with `returns: true` that fall out of the world come back to where they started.
 - **Drawing guides**: `guide: 'crane' | 'flower'` on a drawing step shows a dashed outline; parts
   turn gold as they are drawn over and the crane (or gift) comes at `guideCoverage` (50 %).
-- **Ramp fields**: a step `pathArea { x, y, w, h }` marks a field in front of a big obstacle. A line
-  drawn in it becomes a path that hangs in the air; the figure lands on it and walks its slope
-  (`pathClimb` limits how steep). Used at the wall and the pit in level 4 and the wall in level 5.
+- **Drawn ramps** (being tested, three versions behind `pathMode`; the app's title card has a
+  "Ramps" switch, the web takes `?ramps=`): a drawn line becomes a path that hangs in the air; the
+  figure lands on it and walks its slope (`pathClimb` limits how steep).
+  - `ability` (default): every figure has a ramp pen in paint mode (button or R), one line anywhere,
+    then a cooldown (`pathCooldown`, 10 s).
+  - `fields`: only in the fields a level marks with `pathArea` (the wall and the pit in level 4,
+    the wall in level 5). Also kept as tag `ramp-fields-v1`.
+  - `off`: no drawn paths.
 - **The hut** opens by tapping its door (from close by) or by painting it, besides Up at the door.
 - **Painting outside flowers** brings colour back around the brush (`daub` events).
 - **Five sponsor figures** drawn in the game's style (`art/figures.js`, used when no image is

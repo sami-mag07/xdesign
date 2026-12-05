@@ -67,6 +67,7 @@ export const TUNING = {
   pathClimb: 3.2,
   pathsKept: 4,
   pathStep: 6,
+  pathCooldown: 10,
   flowerPoints: 400,
   flowerPointStep: 2,
   craneArrive: 0.5,
@@ -216,7 +217,10 @@ const withBack = (text) => (text.length + 3 + HINTS.back.length <= HINTS.width ?
 
 const FREE_PLAY = [{ id: 'clouds', at: 0, until: Infinity, script: [{ t: 0, creative: true }] }]
 
-function createWorld({ level, character, recognize, hasNext, paletteIndex, powerCharge = 0 }) {
+// pathMode: how drawn paths (ramps, bridges) work. 'ability' (default): every figure has a ramp pen
+// in paint mode, usable anywhere on screen, then it cools down. 'fields': only in the fields a level
+// marks with `pathArea`. 'off': no drawn paths.
+function createWorld({ level, character, recognize, hasNext, paletteIndex, powerCharge = 0, pathMode = 'ability' }) {
   const T = { ...TUNING, ...(character?.tuning ?? {}) }
   const walls = level.solids.filter((s) => !s.oneWay).map((s) => ({ x: s.x, y: s.y, w: s.w, h: s.h }))
   const ledges = level.solids.filter((s) => s.oneWay).map((s) => ({ x: s.x, y: s.y, w: s.w, h: s.h }))
@@ -361,7 +365,8 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
     if (before < 1 && power.charge >= 1) emit('powerReady', centerX(player), player.y, { id: power.id })
   }
   let actionHeld = false
-  let pending = { creative: false, back: false, press: false, release: false, pick: null, cycle: 0, power: false }
+  let pending = { creative: false, back: false, press: false, release: false, pick: null, cycle: 0, power: false, pen: false }
+  let penHeld = false
   let backHeld = false
   let pickHeld = null
   let cycleHeld = 0
@@ -415,6 +420,16 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
   // lands on it from above and walks along it like ground (slopes too, up to a steepness).
   const paths = []
   let pathStroke = null
+  // the ramp pen (pathMode 'ability'): picked in paint mode, one line, then it cools down
+  const pen = { active: false, readyAt: 0 }
+  const penReady = () => state.time >= pen.readyAt
+  // where a path may be drawn right now: a level's field, or (with the pen) the visible screen
+  const pathField = () => {
+    if (pathMode === 'fields') return state.pathArea ?? null
+    // the pen starts on screen (the cursor never leaves it) and may run on as the view pans
+    if (pathMode === 'ability' && pen.active && penReady()) return { x: 0, y: 0, w: level.width, h: level.height }
+    return null
+  }
   // The hut also opens by tapping its door (from close by) or by painting it: strokes on the hut
   // count up, and a fully painted hut lets the figure in.
   let hutPaint = 0
@@ -1001,8 +1016,9 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
 
   function frameCreative() {
     const me = { x: player.x, y: player.y, w: player.w, h: player.h }
-    const things = [...flowers.filter((f) => !f.painted), ...bodies.filter((b) => b.movable && !b.ghost)]
-    if (state.drawing.active) things.push(state.drawing)
+    // with the ramp pen picked the view stays on the figure, so the way ahead is in view to draw on
+    const things = pen.active ? [] : [...flowers.filter((f) => !f.painted), ...bodies.filter((b) => b.movable && !b.ghost)]
+    if (state.drawing.active && !pen.active) things.push(state.drawing)
     if (state.pathArea) things.push(state.pathArea)
     let best = null
     let bestDistance = T.creativeFrameReach
@@ -1287,8 +1303,9 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
       return
     }
     if (flowerAt(cursor.x, cursor.y)) return
-    if (state.pathArea && inside(cursor.x, cursor.y, state.pathArea)) {
-      pathStroke = { color: state.palette.colors[state.palette.index], points: [{ x: cursor.x, y: cursor.y }] }
+    const field = pathField()
+    if (field && inside(cursor.x, cursor.y, field) && !(state.drawing.active && inside(cursor.x, cursor.y, state.drawing))) {
+      pathStroke = { color: state.palette.colors[state.palette.index], points: [{ x: cursor.x, y: cursor.y }], field }
       paths.push(pathStroke)
       while (paths.filter((p) => p !== pathStroke).length >= T.pathsKept) paths.splice(paths.findIndex((p) => p !== pathStroke), 1)
       emit('stroke', cursor.x, cursor.y, { id: 'path' })
@@ -1391,7 +1408,13 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
     endStroke()
     if (pathStroke) {
       if (pathStroke.points.length < 2) paths.splice(paths.indexOf(pathStroke), 1)
-      else emit('path', pathStroke.points[0].x, pathStroke.points[0].y, { r: pathStroke.points.length })
+      else {
+        emit('path', pathStroke.points[0].x, pathStroke.points[0].y, { r: pathStroke.points.length })
+        if (pathMode === 'ability') {
+          pen.active = false
+          pen.readyAt = state.time + T.pathCooldown
+        }
+      }
       pathStroke = null
     }
   }
@@ -1445,6 +1468,10 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
       carried.y = cursor.y - carryOffset.y
       cursor.blocked = !fits(carried, carried.x, carried.y)
     }
+    if (edges.pen && pathMode === 'ability' && penReady() && !pathStroke) {
+      pen.active = !pen.active
+      frameCreative()
+    }
     if (edges.pick !== null && edges.pick >= 1 && edges.pick <= state.palette.colors.length) pickColor(edges.pick - 1)
     if (edges.cycle) pickColor(state.palette.index + edges.cycle)
     if (edges.press) {
@@ -1458,7 +1485,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
     brush()
 
     if (pathStroke) {
-      const a = state.pathArea
+      const a = pathStroke.field
       const last = pathStroke.points[pathStroke.points.length - 1]
       const x = clamp(cursor.x, a.x, a.x + a.w)
       const y = clamp(cursor.y, a.y, a.y + a.h)
@@ -1586,7 +1613,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
     }
     if ('palette' in step) state.palette.visible = Boolean(step.palette)
     if ('bucket' in step) state.bucket.visible = Boolean(step.bucket)
-    if ('pathArea' in step) state.pathArea = step.pathArea ? { ...step.pathArea } : null
+    if ('pathArea' in step) state.pathArea = pathMode === 'fields' && step.pathArea ? { ...step.pathArea } : null
     if ('drawing' in step) {
       strokes.length = 0
       stroke = null
@@ -1686,6 +1713,8 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
     }
     state.locked = director.lock
     state.paths = paths.map((p) => ({ color: p.color, points: p.points }))
+    if (state.mode !== 'creative') pen.active = false
+    state.pen = pathMode === 'ability' ? { active: pen.active, ready: penReady(), cooldown: Math.max(0, pen.readyAt - state.time), total: T.pathCooldown } : null
     state.power = { id: power.id, charge: power.charge, ready: Boolean(power.id) && power.charge >= 1, active: power.active }
     // whether V would open creative mode right now (the touch controls show the brush on it)
     state.canPaint = director.creative
@@ -1899,6 +1928,8 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
     let jumpPressed = jump && !jumpHeld
     if (creative && !creativeHeld) pending.creative = true
     if (input.power && !powerHeld) pending.power = true
+    if (input.pen && !penHeld) pending.pen = true
+    penHeld = Boolean(input.pen)
     powerHeld = Boolean(input.power)
     const back = Boolean(input.back)
     if (back && !backHeld) pending.back = true
@@ -1923,7 +1954,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
       accumulator -= STEP
       step(input, { jump: jumpPressed, ...pending })
       jumpPressed = false
-      pending = { creative: false, back: false, press: false, release: false, pick: null, cycle: 0, power: false }
+      pending = { creative: false, back: false, press: false, release: false, pick: null, cycle: 0, power: false, pen: false }
     }
     if (jumpPressed) jumpBuffer = T.jumpBuffer
     publish(accumulator / STEP)
@@ -1948,10 +1979,10 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex, power
   return { state, update, settle }
 }
 
-export function createEngine({ level, levels, character, recognize = stagedRecognizer, powerCharge = 0 }) {
+export function createEngine({ level, levels, character, recognize = stagedRecognizer, powerCharge = 0, pathMode = 'ability' }) {
   const list = levels ?? [level]
   let index = 0
-  const make = (paletteIndex, powerCharge = 0) => createWorld({ level: list[index], character, recognize, hasNext: index < list.length - 1, paletteIndex, powerCharge })
+  const make = (paletteIndex, powerCharge = 0) => createWorld({ level: list[index], character, recognize, hasNext: index < list.length - 1, paletteIndex, powerCharge, pathMode })
   let world = make(null, powerCharge)
   const state = { level: index, ...world.state }
 
