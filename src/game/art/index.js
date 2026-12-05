@@ -616,7 +616,8 @@ function createScene(level) {
     if (level.tree) {
       const energy = level.buds?.length && grown.length ? grown.reduce((n, g) => n + clamp(g.growth ?? 0, 0, 1), 0) / grown.length : 1
       const height = treeHeight(level)
-      const roof = tall ? { from: -60, to: worldW + 60, y: Math.max(36, level.tree.y - height - 150) } : null
+      const open = level.bucket ? [[level.bucket.x - 130, level.bucket.x + 60]] : []
+      const roof = tall ? { from: -60, to: worldW + 60, y: 12, open } : null
       bigTree(ctx, theme, level.tree.x, level.tree.y + 12, height, 1 - ease(energy), roof)
     }
     if (hutBox) {
@@ -659,14 +660,22 @@ function createScene(level) {
       const glow = clamp(night * 1.6 - 0.3, 0, 1)
       const wx = hutBox.x + HUT_BOX.w * (1 - doorAt - 0.1 * Math.sign(0.5 - doorAt))
       const lean = doorAt > 0.5 ? -1 : 1
-      ctx.fillStyle = css(WINDOW_LIGHT, 0.3 * glow)
+      const base = hutBox.base
+      const walls = level.solids.filter(q => !q.oneWay && q.y < base - 4 && q.y + q.h > base - 4)
+      const edge = lean < 0 ? Math.max(hutBox.x - 150, ...walls.filter(q => q.x + q.w <= wx).map(q => q.x + q.w)) : Math.min(hutBox.x + HUT_BOX.w + 150, ...walls.filter(q => q.x >= wx).map(q => q.x))
+      ctx.save()
       ctx.beginPath()
-      ctx.moveTo(wx - 15, hutBox.base - 41)
-      ctx.lineTo(wx + 15, hutBox.base - 41)
-      ctx.lineTo(wx + 15 + lean * 96 + 26, hutBox.base + 16)
-      ctx.lineTo(wx - 15 + lean * 96 - 26, hutBox.base + 16)
+      ctx.rect(Math.min(edge, wx), base - 1, Math.abs(edge - wx) + 20, 20)
+      ctx.clip()
+      ctx.fillStyle = css(WINDOW_LIGHT, 0.34 * glow)
+      ctx.beginPath()
+      ctx.moveTo(wx - 18, base - 1)
+      ctx.lineTo(wx + 18, base - 1)
+      ctx.lineTo(wx + 18 + lean * 74 + 18, base + 17)
+      ctx.lineTo(wx - 18 + lean * 74 - 18, base + 17)
       ctx.closePath()
       ctx.fill()
+      ctx.restore()
     }
     drawFlowers(ctx, theme, state, flowers, camX)
     for (const b of state.bodies ?? []) {

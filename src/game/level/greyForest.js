@@ -24,8 +24,8 @@ const plank = (id, cx, tall) => ({ id, kind: 'plank', x: cx * G, y: FLOOR - tall
 const owlAt = (x, y) => ({ x: x * G, y: y * G })
 const HOVER = owlAt(11, 4.5)
 const PERCH = owlAt(13, 5.5)
-const NUDGE = { after: 12, every: 20, bubble: { who: 'owl', text: "You're still missing colour in your world. How does it feel?", for: 4 } }
-const PAINT_HINT = { who: 'hint', text: 'Out of energy. Paint the flowers.', for: 8 }
+const NUDGE = { after: 12, every: 20, bubble: { who: 'owl', text: "You're still missing colour in your world. How does it feel?", for: 4.2 } }
+const PAINT_HINT = { text: 'Out of energy.\nPaint the flowers.', until: 'creative' }
 
 export const greyForest = {
   id: 'grey-forest',
@@ -74,7 +74,7 @@ export const greyForest = {
       script: [
         { t: 0, lock: true, mood: 'happy' },
         { t: 1.5, owl: { path: [{ t: 0, ...owlAt(19, -3) }, { t: 2, ...HOVER }], mood: 'smug' } },
-        { t: 4, bubble: { who: 'owl', text: 'Colour is wasted on you lot.', for: 3.5 } },
+        { t: 4, bubble: { who: 'owl', text: 'Colour is wasted on you lot.', for: 2.7 } },
         { t: 5.5, owl: { vacuum: true }, drain: { for: 4 }, shake: { for: 4, strength: 3 } },
         { t: 9.5, owl: { vacuum: false } },
         { t: 10, owl: { path: [{ t: 0, ...HOVER }, { t: 1.2, ...PERCH }], mood: 'smug' } },
@@ -83,12 +83,12 @@ export const greyForest = {
     {
       id: 'sad',
       at: 12,
-      until: 20,
+      until: 17,
       script: [
         { t: 0, mood: 'sad' },
-        { t: 0.6, camera: { zoom: 1.3, for: 5.2 } },
-        { t: 1.6, bubble: { who: 'player', text: "I don't know what to do...", for: 3.8 } },
-        { t: 6.6, palette: true, sign: { x: SPAWN - 4, y: FLOOR - 4 * G, key: 'V' } },
+        { t: 0.6, camera: { zoom: 1.3, for: 3.4 } },
+        { t: 1.6, bubble: { who: 'player', text: "I don't know what to do...", for: 1.8 } },
+        { t: 4.2, palette: true },
       ],
     },
     {
@@ -96,7 +96,7 @@ export const greyForest = {
       at: 20,
       until: 30,
       done: { energy: 0.5 },
-      script: [{ t: 0, creative: { zoom: 1.2 }, bubble: PAINT_HINT, idle: NUDGE }],
+      script: [{ t: 0, creative: { zoom: 1 }, hint: PAINT_HINT, idle: NUDGE, sign: { x: SPAWN - 4, y: FLOOR - 4 * G, key: 'V' } }],
     },
     {
       id: 'energy',
@@ -117,7 +117,7 @@ export const greyForest = {
       at: 40,
       until: 43,
       script: [
-        { t: 0, idle: null, bubble: { who: 'owl', text: "Ugh. Colour. I'm out.", for: 2.2 } },
+        { t: 0, idle: null, bubble: { who: 'owl', text: "Ugh. Colour. I'm out.", for: 2.6 } },
         { t: 0.9, owl: { path: [{ t: 0, ...PERCH }, { t: 1.6, ...owlAt(22, -4) }] } },
       ],
     },
@@ -129,13 +129,14 @@ export const greyForest = {
       script: [
         { t: 0, lock: true, creative: false, mood: 'neutral', sign: null, gate: (PLANKS - 1) * G },
         { t: 0, camera: { x: 8 * G, y: 0, for: 4.6 } },
+        { t: 1.4, lock: false },
         { t: 0.2, owl: { path: [{ t: 0, ...owlAt(PLANKS + 7, -3) }, { t: 1.1, ...owlAt(PLANKS + 1.5, 2) }], mood: 'angry' } },
-        { t: 1.3, bubble: { who: 'owl', text: 'Painting again? Not on my watch.', for: 2.8 } },
+        { t: 1.3, bubble: { who: 'owl', text: 'Painting again? Not on my watch.', for: 3.8 } },
         { t: 2.2, throw: { ids: ['plankA', 'plankB', 'plankC'] } },
         { t: 4.2, owl: { path: [{ t: 0, ...owlAt(PLANKS + 1.5, 2) }, { t: 1.2, ...owlAt(PLANKS + 11, -4) }] } },
-        { t: 4.6, lock: false, creative: true, gate: (PLANKS + 4) * G, sign: { x: (PLANKS - 3) * G, y: FLOOR - 4 * G, key: 'V' } },
+        { t: 4.6, creative: true, gate: (PLANKS + 4) * G, sign: { x: (PLANKS - 3) * G, y: FLOOR - 4 * G, key: 'V' } },
         { t: 4.6, drawing: CRANE_BOX(PLANKS) },
-        { t: 4.8, bubble: { who: 'hint', text: 'Too heavy? Draw a crane.' } },
+        { t: 4.6, hint: { text: 'Too heavy? Draw a crane.', until: 'creative' } },
         { t: 5.6, owl: null },
       ],
     },
@@ -153,7 +154,7 @@ export const greyForest = {
       done: { reach: GAP.to * G + 8 },
       script: [
         { t: 0, drawing: CLOUD_BOX, sign: { x: (GAP.from - 2) * G, y: FLOOR - 4 * G, key: 'V' } },
-        { t: 0, bubble: { who: 'player', text: 'Imagine a cloud could carry me...', for: 4 } },
+        { t: 0, bubble: { who: 'player', text: 'Imagine a cloud could carry me...', for: 2.4 } },
         { t: 0, hint: { text: 'Press V and draw a cloud.', until: 'creative' } },
       ],
     },
@@ -179,7 +180,7 @@ export const greyForest = {
       at: 124,
       until: 127.4,
       script: [
-        { t: 0, sign: null, gate: (LOGS - 1) * G },
+        { t: 0, sign: null, drawing: null, gate: (LOGS - 1) * G },
         { t: 0, owl: { path: [{ t: 0, ...owlAt(LOGS + 10, -3) }, { t: 0.9, ...owlAt(LOGS + 1.5, 2) }], mood: 'angry' } },
         { t: 1, throw: { ids: ['logA', 'logB', 'logC'] } },
         { t: 2.2, owl: { path: [{ t: 0, ...owlAt(LOGS + 1.5, 2) }, { t: 1, ...owlAt(LOGS + 11, -4) }] } },
@@ -210,7 +211,7 @@ export const greyForest = {
       done: { enter: true },
       script: [
         { t: 0, emit: { type: 'door', id: 'open', x: DOOR.x + DOOR.w / 2, y: DOOR.y + DOOR.h / 2 } },
-        { t: 0, sign: { x: DOOR.x + DOOR.w / 2 - 12, y: DOOR.y - 2 * G, key: 'UP' } },
+        { t: 0, hint: 'Press Up to go inside.', sign: { x: DOOR.x + DOOR.w / 2 - 12, y: DOOR.y - 2 * G, key: 'UP' } },
       ],
     },
     {

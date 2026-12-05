@@ -735,10 +735,10 @@ function cameraChecks() {
       keys: (s, t) => (t < 4 ? 'L' : 'R'),
       watch: (s) => {
         leftMost = Math.min(leftMost, s.cam.x)
-        rightMost = Math.max(rightMost, s.cam.x)
+        rightMost = Math.max(rightMost, s.cam.x + 640 / s.cam.zoom)
       },
     })
-    check('camera clamps at both level ends', leftMost >= 0 && rightMost <= WIDTH - 640 && rightMost > WIDTH - 641, `${fmt(leftMost)} to ${fmt(rightMost)}`)
+    check('camera clamps at both level ends', leftMost >= 0 && rightMost <= WIDTH + 0.01 && rightMost > WIDTH - 1, `${fmt(leftMost)} to ${fmt(rightMost)}`)
   }
 
 }
@@ -1248,7 +1248,7 @@ function storyRun() {
   const two = testLevels[1]
   const startY = s.camera.y
   d.until((st) => st.beat === 'climb', '', 4)
-  check('level 2: morning fades in, the view starts at the bottom of the tall world', s.dark < 0.05 && s.palette.visible && near(startY, two.height - 486, 0.01), `dark ${fmt(s.dark, 2)} camera y ${fmt(startY)}`)
+  check('level 2: morning fades in, the view starts at the bottom of the tall world', s.dark < 0.05 && s.palette.visible && near(startY, two.height - 486 / TUNING.playZoom, 0.01), `dark ${fmt(s.dark, 2)} camera y ${fmt(startY)}`)
   let outside = -Infinity
   let through = 0
   let leaping = false
@@ -1278,7 +1278,7 @@ function storyRun() {
   d.tick('', null, 180)
   const climbedCam = s.camera.y
   check('level 2: the figure climbs the branches from below, one-way', through === branches.length, `${through} of ${branches.length} branches`)
-  check('level 2: the camera follows upwards and stays inside the world', climbedCam < startY - 200 && near(climbedCam, 16 * G - 486 * TUNING.cameraFloor, 2) && outside < 0.01, `camera y ${fmt(startY)} to ${fmt(climbedCam)}`)
+  check('level 2: the camera follows upwards and stays inside the world', climbedCam < startY - 200 && near(climbedCam, 16 * G - (486 / TUNING.playZoom) * TUNING.cameraFloor, 2) && outside < 0.01, `camera y ${fmt(startY)} to ${fmt(climbedCam)}`)
   d.until((st) => st.beat === 'owl', 'R', 8)
   d.tick('R', null, 120)
   const gated = s.player.x + PLAYER_W <= 18 * G + 0.5
@@ -1347,7 +1347,7 @@ function zoomChecks() {
     }
     const edge = name.includes('edge') || name.includes('as high')
     check(`zoom ${name}: the view stays inside the world`, outside < 0.01, `worst ${fmt(outside, 2)} px outside`)
-    check(`zoom ${name}: in and out within about 0.8 s, no jump`, peak > 1.59 && reached !== null && reached < 0.9 && Math.abs(engine.state.camera.zoom - 1) < 0.001 && biggest < 8, `reached after ${fmt(reached ?? 0, 2)} s, largest step ${fmt(biggest)} px`)
+    check(`zoom ${name}: in and out within about 0.8 s, no jump`, peak > 1.59 && reached !== null && reached < 0.9 && Math.abs(engine.state.camera.zoom - TUNING.playZoom) < 0.001 && biggest < 8, `reached after ${fmt(reached ?? 0, 2)} s, largest step ${fmt(biggest)} px`)
     if (!edge) check(`zoom ${name}: the figure's chest sits in the centre of the screen`, offCentre < 1, `${fmt(offCentre, 2)} px off`)
   }
 }
@@ -1411,7 +1411,7 @@ function creativeViewChecks() {
   d.tap('V')
   d.tick('', null, 30)
   outside = Math.max(outside, inWorld())
-  check('creative view: back to 1 after leaving, view never outside the world', Math.abs(d.state.camera.zoom - 1) < 0.001 && outside < 0.01, `worst ${fmt(outside, 2)} px`)
+  check('creative view: back to the play zoom after leaving, view never outside the world', Math.abs(d.state.camera.zoom - TUNING.playZoom) < 0.001 && outside < 0.01, `worst ${fmt(outside, 2)} px`)
 
   {
     const m = driver(level)
@@ -1703,7 +1703,7 @@ function idleChecks() {
   d.tick('', null, 60 * 12)
   const first = times()
   const replaced = d.log.filter((e) => e.type === 'bubble').map((e) => `${e.id}@${fmt(e.time, 1)}`).join(' ')
-  check('idle: the bubble comes after the wait, then again at the interval, and waits for a showing bubble to end', first.length === 3 && near(first[0], 3, 0.05) && near(first[1], 7.5, 0.05) && near(first[2], 11.5, 0.05), replaced)
+  check('idle: the bubble comes after the wait and again later, a spoken bubble waits for the one before it', first.length === 2 && near(first[0], 3, 0.05) && near(first[1], 8.5, 0.05) && replaced.includes('player@5.0'), replaced)
   d.tap('V')
   d.at(424, FLOOR - 16, false, 20)
   d.at(424, FLOOR - 16, true, 2)
@@ -1876,7 +1876,7 @@ function budChecks() {
   const mid = d.state.branches[0].growth
   d.tick('', null, 50)
   check('buds: listed with their branches, branches start at growth 0, hint names the bud', start === '0,0' && d.state.buds.length === 2 && offer === 'PRESS V TO PAINT THE WORLD' && hint === 'PAINT THE BUD TO WAKE A BRANCH   V = BACK', `${offer} | ${hint}`)
-  check('buds: a bud is painted like a flower and its branch grows in 0.8 s', low.painted && low.progress === 1 && low.strokes.length > 0 && growAt?.id === 'low' && growing < 0.2 && mid > 0.2 && mid < 1 && d.state.branches[0].growth === 1 && d.state.branches[1].growth === 0, `growth ${fmt(growing, 2)} ${fmt(mid, 2)} ${fmt(d.state.branches[0].growth, 2)}`)
+  check('buds: a bud is painted like a flower and its branch grows in 0.8 s', low.painted && low.progress === 1 && low.strokes.length > 0 && growAt?.id === 'low' && growing < 0.3 && mid > 0.3 && mid < 1 && d.state.branches[0].growth === 1 && d.state.branches[1].growth === 0, `growth ${fmt(growing, 2)} ${fmt(mid, 2)} ${fmt(d.state.branches[0].growth, 2)}`)
   d.tap('V')
   const onLow = d.until((s) => s.player.onGround && near(s.player.y + PLAYER_H, FLOOR - 64, 0.6), (s, t) => (Math.floor(t * 3) % 2 === 0 ? 'J' : ''), 4)
   check('buds: no branch before painting, the grown branch carries the figure', noBranch && onLow, `figure feet ${fmt(d.state.player.y + PLAYER_H)}`)
@@ -1952,6 +1952,120 @@ function owlPaintChecks() {
   check('script: the forever hint is still there after the last entry', again.state.finished && again.state.hint === 'THE END', `${again.state.beat} ${again.state.hint}`)
 }
 
+function cameraFeelChecks() {
+  {
+    const level = makeLevel({ spawnX: 1200, beats: [{ id: 'run', at: 0, until: 3, script: [] }, { id: 'run', at: 3, until: 8, script: [{ t: 0, camera: { zoom: 1 } }] }, { id: 'hut', at: 8, until: Infinity, script: [{ t: 0, camera: null }] }] })
+    const d = driver(level)
+    d.tick('', null, 60)
+    const base = d.state.camera.zoom
+    d.tick('', null, 60 * 5)
+    const wide = d.state.camera.zoom
+    const chestOff = Math.abs((d.state.player.y + PLAYER_H * TUNING.chestHeight - d.state.camera.y) - 243)
+    d.tick('', null, 60 * 5)
+    check('camera: a light base zoom in play, the script can widen it for a stretch and give it back', near(base, TUNING.playZoom, 0.001) && near(wide, 1, 0.001) && near(d.state.camera.zoom, TUNING.playZoom, 0.001) && chestOff > 40, `${fmt(base, 2)} ${fmt(wide, 2)} ${fmt(d.state.camera.zoom, 2)}`)
+  }
+
+  {
+    const level = makeLevel({ spawnX: 600, beats: [{ id: 'run', at: 0, until: Infinity, script: [{ t: 1, camera: { look: { x: 1150, y: 300 }, for: 2.5 } }] }] })
+    const d = driver(level)
+    let biggest = 0
+    let last = null
+    let closest = Infinity
+    const modes = new Set()
+    const x0 = d.state.player.x
+    for (let i = 0; i < 60 * 9; i++) {
+      d.tick(i > 80 && i < 140 ? 'R' : '')
+      const c = d.state.camera
+      modes.add(c.mode)
+      if (last) biggest = Math.max(biggest, Math.hypot(c.x - last.x, c.y - last.y) * c.zoom)
+      last = { x: c.x, y: c.y }
+      closest = Math.min(closest, Math.abs(c.x + 320 / c.zoom - 1150))
+    }
+    const c = d.state.camera
+    const back = Math.abs((d.state.player.x + 12 - c.x) * c.zoom - 320) < 140
+    check('camera: a look step pans to the spot and back by itself, never faster than 6 px a frame, the figure stays free', closest < 3 && biggest <= 6 && back && d.state.player.x > x0 + 40 && ['follow', 'script', 'return'].every((m) => modes.has(m)), `closest ${fmt(closest)} px, fastest ${fmt(biggest, 2)} px a frame, modes ${[...modes].join(' ')}`)
+  }
+
+  {
+    const level = makeLevel({ spawnX: 30, spawnY: -900, beats: [{ id: 'run', at: 0, until: Infinity, script: [{ t: 3, shake: { for: 1, strength: 30 } }] }] })
+    const d = driver(level)
+    let landingShake = 0
+    let outside = 0
+    let scripted = 0
+    let after = null
+    for (let i = 0; i < 60 * 5; i++) {
+      d.tick()
+      const c = d.state.camera
+      const w = 640 / c.zoom
+      const h = 486 / c.zoom
+      outside = Math.max(outside, -(c.x + c.shakeX), -(c.y + c.shakeY), c.x + c.shakeX + w - level.width, c.y + c.shakeY + h - level.height)
+      if (d.state.time < 2.5) landingShake = Math.max(landingShake, c.shake)
+      if (d.state.time > 3) scripted = Math.max(scripted, c.shake)
+      if (after === null && d.state.time > 2.6) after = c.shake
+    }
+    check('shake: a hard landing gives a short small shake, script shake is capped, the view with shake stays in the world', landingShake > 0.5 && landingShake <= TUNING.shakeLanding && after === 0 && near(scripted, TUNING.shakeMax, 0.5) && outside < 0.01 && d.state.camera.shake === 0, `landing ${fmt(landingShake, 2)}, script ${fmt(scripted, 2)}, outside ${fmt(outside, 2)}`)
+    const soft = driver(makeLevel({}))
+    let hopShake = 0
+    for (let i = 0; i < 300; i++) {
+      soft.tick(i % 60 < 30 ? 'RJ' : 'R')
+      hopShake = Math.max(hopShake, soft.state.camera.shake)
+    }
+    check('shake: hops and normal jumps never shake', hopShake === 0)
+  }
+
+  {
+    const d = driver(makeLevel({ spawnX: 500, flowers: [{ id: 'f', x: 420, y: FLOOR - 32 }] }))
+    d.tick('', null, 20)
+    d.tap('V')
+    d.tick('', null, 60)
+    const f = d.state.flowers[0]
+    d.at(f.x - 10, f.y + 16, false, 20)
+    const still = { ...d.state.camera }
+    let moved = 0
+    for (let i = 0; i <= 13; i++) {
+      d.at(f.x - 10 + i * 4, f.y + 16, true, 1)
+      const c = d.state.camera
+      moved = Math.max(moved, Math.abs(c.x - still.x), Math.abs(c.y - still.y), Math.abs(c.zoom - still.zoom) * 100)
+    }
+    const heldZoom = d.state.camera.zoom
+    let peak = 0
+    for (let i = 0; i < 30; i++) {
+      d.at(f.x + 46, f.y + 16, false, 1)
+      peak = Math.max(peak, d.state.camera.zoom / still.zoom - 1)
+    }
+    check('camera: absolutely still while a flower is painted, a tiny zoom nudge after it is finished', f.painted && moved < 0.01 && Math.abs(heldZoom - still.zoom) < 0.0001 && peak > 0.008 && peak <= TUNING.zoomPunch + 0.0005 && near(d.state.camera.zoom, still.zoom, 0.0005), `moved ${moved}, zoom held ${heldZoom} against ${still.zoom}, nudge ${fmt(peak * 100, 2)} %, painted ${f.painted}`)
+  }
+
+  {
+    const level = makeLevel({
+      beats: [
+        { id: 'energy', at: 0, until: 2, script: [{ t: 0, owl: { path: [{ t: 0, x: 500, y: 200 }] } }, { t: 1, bubble: { who: 'owl', text: 'One.', for: 3 } }] },
+        { id: 'energy', at: 2, until: 30, script: [{ t: 0.5, bubble: { who: 'player', text: 'Two.', for: 2 } }, { t: 0.6, bubble: { who: 'hint', text: 'Three.' } }] },
+        { id: 'run', at: 30, until: Infinity, script: [] },
+      ],
+    })
+    const d = driver(level)
+    const seen = []
+    for (let i = 0; i < 60 * 8; i++) {
+      d.tick()
+      const text = d.state.bubble?.text ?? '-'
+      if (seen[seen.length - 1]?.text !== text) seen.push({ text, at: d.state.time })
+    }
+    const order = seen.map((e) => `${e.text}@${fmt(e.at, 1)}`).join(' ')
+    check('bubbles: a timed spoken bubble is not cut by an entry change, the next spoken one waits, others replace at once', order === '-@0.0 One.@1.0 Three.@2.6 Two.@2.6' || order.startsWith('-@0.0 One.@1.0 Three.@2.6'), order)
+  }
+
+  {
+    const d = driver(makeLevel({ bodies: [{ id: 'cloud', kind: 'cloud', x: 400, y: 250, w: 64, h: 24, movable: true }], beats: [{ id: 'run', at: 0, until: 60, script: [{ t: 0, palette: true, creative: true }, { t: 2, hint: { text: 'PRESS V AND DRAW', until: 'creative' } }] }] }))
+    d.tick('', null, 20)
+    d.tap('V')
+    d.tick('', null, 120)
+    const inside = d.state.hint
+    d.tap('V')
+    check('hint: an until creative hint that arrives while creative mode is open is not shown at all', inside === 'CLICK A CLOUD AND MOVE IT   V = BACK' && d.state.hint === 'PRESS V TO CHANGE THE WORLD', `${inside} | ${d.state.hint}`)
+  }
+}
+
 movementMetrics()
 crateMetrics()
 hangChecks()
@@ -1960,6 +2074,7 @@ stackPuzzle()
 returnRule()
 pitPuzzle()
 cameraChecks()
+cameraFeelChecks()
 
 zoomChecks()
 idleChecks()

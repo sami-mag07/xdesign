@@ -86,10 +86,27 @@ export const TUNING = {
   throwArc: 90,
   throwGap: 0.3,
   floodTime: 1.5,
-  lookAhead: 90,
-  lookRate: 2,
+  lookAhead: 100,
+  lookRate: 4,
   focusRate: 6,
-  cameraRateX: 5,
+  cameraRateX: 6,
+  playZoom: 1.12,
+  closeUpFrom: 1.2,
+  closeUpFull: 1.5,
+  cameraMaxStep: 5.5,
+  cameraCatchUp: 3,
+  cameraReturn: 4,
+  zoomPunch: 0.015,
+  zoomPunchTime: 0.3,
+  shakeMax: 10,
+  shakeLanding: 2,
+  shakeLandingTime: 0.15,
+  hardLanding: 650,
+  shakePlank: 3,
+  shakeCrate: 1.5,
+  shakeBodyTime: 0.2,
+  shakeCrane: 2,
+  shakeVacuum: 1,
   cameraRateY: 3,
   cameraFloor: 0.68,
   cameraHeadroom: 150,
@@ -242,7 +259,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
 
   const owl = { x: 0, y: 0, w: T.owlWidth, h: T.owlHeight, visible: false, mood: 'smug', vacuum: false }
   const owlPaint = { id: 'owl', kind: 'owl', x: 0, y: 0, w: T.owlWidth, h: T.owlHeight, painted: false, progress: 0, strokes: [], active: false }
-  const camera = { x: 0, y: 0, zoom: 1, shake: 0 }
+  const camera = { x: 0, y: 0, zoom: 1, shake: 0, shakeX: 0, shakeY: 0, mode: 'follow' }
   const cursor = { x: 0, y: 0, visible: false, holding: null, blocked: false, kind: 'pointer' }
   const strokes = []
 
@@ -285,6 +302,8 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     owlStart: 0,
     owlVacuum: false,
     bubbleUntil: Infinity,
+    bubbleTimed: false,
+    bubbleQueue: [],
     idle: null,
     plankRest: null,
     cam: null,
@@ -292,7 +311,6 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     camChanged: -10,
     color: null,
     dark: null,
-    shake: null,
     drainUntil: -1,
     throws: [],
   }
@@ -336,7 +354,14 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   let zoomFrom = 1
   let zoomTo = 1
   let zoomClock = 1
+  let zoomBase = 1
   let chestBlend = 0
+  let outX = 0
+  let outY = 0
+  let punchAt = -10
+  let settled = false
+  let punchPending = false
+  const shakes = []
   let grabbed = null
   let grabGap = 0
   let safe = { x: player.x, y: player.y }
@@ -638,6 +663,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       squashVelocity = 0
       hopRest = T.hopRest + 0.05 * impact
       emit('land', centerX(player), feet(), { r: impact })
+      if (fallSpeed >= T.hardLanding) addShake(T.shakeLanding, T.shakeLandingTime)
     }
 
     if (player.y > level.height + 120) {
@@ -693,6 +719,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       if (previousBottom <= player.y + 1) hit(player)
       if (body.grounded && !wasGrounded && fallSpeed > 120) {
         emit('land', centerX(body), body.y + body.h, { id: body.id, r: clamp(fallSpeed / 600, 0.2, 1) })
+        if (fallSpeed > 300) addShake(body.kind === 'plank' ? T.shakePlank : T.shakeCrate, T.shakeBodyTime)
       }
       if (body.y > level.height + 200) {
         body.x = body.home.x
@@ -762,6 +789,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       body.vy = 0
       body.grounded = false
       emit('land', centerX(body), body.y + body.h, { id: body.id, r: 0.8 })
+      addShake(T.shakePlank, T.shakeBodyTime)
     }
   }
 
@@ -970,6 +998,10 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       })
       return
     }
+    if (!crane.setDown) {
+      crane.setDown = true
+      addShake(T.shakeCrane, T.shakeBodyTime)
+    }
     const back = clamp((t - dropAt) / T.craneReturn, 0, 1)
     body.hookX = mix(crane.drop.x, middle, ease(back))
     body.hookY = mix(crane.drop.y, rest, ease(back))
@@ -1096,6 +1128,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
 
   function finish(target) {
     target.painted = true
+    punchPending = true
     target.progress = 1
     const x = target.x + target.w / 2
     const y = target.y + target.h / 2
@@ -1253,11 +1286,22 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     }
   }
 
+  function addShake(strength, seconds) {
+    shakes.push({ strength, start: state.time, seconds })
+  }
+
   function showBubble(bubble) {
     state.bubble = { who: bubble.who, text: bubble.text }
     director.bubbleUntil = bubble.for ? state.time + bubble.for : Infinity
+    director.bubbleTimed = Boolean(bubble.for)
     const at = bubble.who === 'owl' ? owl : player
     emit('bubble', centerX(at), at.y, { id: bubble.who })
+  }
+
+  function sayBubble(bubble) {
+    const spoken = bubble.who === 'owl' || bubble.who === 'player'
+    if (spoken && state.bubble && director.bubbleTimed) director.bubbleQueue.push(bubble)
+    else showBubble(bubble)
   }
 
   function stepIdle() {
@@ -1290,6 +1334,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     if ('hint' in step) {
       director.hint = (typeof step.hint === 'string' ? step.hint : step.hint?.text) ?? null
       director.hintUntil = step.hint?.until ?? null
+      if (director.hintUntil === 'creative' && state.mode === 'creative') director.hint = null
     }
     if ('visible' in step) player.visible = Boolean(step.visible)
     if (step.next && hasNext) state.next = true
@@ -1325,12 +1370,14 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     if ('bubble' in step) {
       if (!step.bubble) {
         state.bubble = null
+        director.bubbleQueue.length = 0
       } else {
-        showBubble(step.bubble)
+        sayBubble(step.bubble)
       }
     }
     if ('camera' in step) {
       director.cam = step.camera ?? null
+      director.camHold = Boolean(step.camera) && !step.camera.for && !step.camera.look && step.camera.x == null
       director.camUntil = step.camera?.for ? now + step.camera.for : Infinity
       director.camChanged = now
     }
@@ -1345,7 +1392,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       director.color = { from: state.color, to: 1, start: now, seconds }
       emit('flood', bucketBox.x + bucketBox.w / 2, bucketBox.y + bucketBox.h / 2, { r: seconds })
     }
-    if (step.shake) director.shake = { start: now, seconds: step.shake.for ?? 0.5, strength: step.shake.strength ?? 6 }
+    if (step.shake) addShake(step.shake.strength ?? 6, step.shake.for ?? 0.5)
     if (step.dark) director.dark = { from: state.dark, to: step.dark.to ?? 1, start: now, seconds: step.dark.for ?? 0.5 }
     if (step.throw) {
       step.throw.ids.forEach((id, i) => director.throws.push({ at: now + i * T.throwGap, id, from: step.throw.from }))
@@ -1395,8 +1442,10 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     entryTime = 0
     nextStep = 0
     doneAt = null
-    state.bubble = null
-    director.bubbleUntil = Infinity
+    if (!director.bubbleTimed) {
+      state.bubble = null
+      director.bubbleUntil = Infinity
+    }
     if (director.hintUntil !== 'forever') director.hint = null
     if (index >= entries.length) {
       if (hasNext) {
@@ -1428,7 +1477,11 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       if (over) enterEntry(entryIndex + 1)
     }
 
-    if (state.bubble && now >= director.bubbleUntil) state.bubble = null
+    if (state.bubble && now >= director.bubbleUntil) {
+      state.bubble = null
+      director.bubbleTimed = false
+    }
+    if (!state.bubble && director.bubbleQueue.length > 0) showBubble(director.bubbleQueue.shift())
     stepIdle()
     if (director.cam && now >= director.camUntil) {
       director.cam = null
@@ -1452,12 +1505,6 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       const k = progress(now, director.dark.start, director.dark.seconds)
       state.dark = mix(director.dark.from, director.dark.to, k)
       if (k >= 1) director.dark = null
-    }
-    camera.shake = 0
-    if (director.shake) {
-      const k = progress(now, director.shake.start, director.shake.seconds)
-      if (k >= 1) director.shake = null
-      else camera.shake = director.shake.strength * (1 - k)
     }
     state.locked = director.lock
     state.night = level.night ? clamp((centerX(player) - level.night.from) / (level.night.to - level.night.from), 0, 1) : 0
@@ -1512,16 +1559,41 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     return withBack(body.distance < flower.distance ? HINTS.grab(body.thing.kind) : paintHint())
   }
 
+  function scriptCenter(w, h) {
+    const cam = director.cam
+    if (!cam) return null
+    if (cam.look) return { x: cam.look.x, y: cam.look.y }
+    if (cam.x != null && cam.y != null) return { x: cam.x + w / 2, y: cam.y + h / 2 }
+    return null
+  }
+
   function cameraCenter() {
     const w = viewWidth()
     const h = viewHeight()
-    const fixed = director.cam && director.cam.x != null && director.cam.y != null
-    const cx = fixed ? director.cam.x + w / 2 : focusX + look / camera.zoom
-    const cy = fixed ? director.cam.y + h / 2 : floorY - h * T.cameraFloor + h / 2
+    const fixed = scriptCenter(w, h)
+    const cx = fixed ? fixed.x : focusX + look / camera.zoom
+    const cy = fixed ? fixed.y : floorY - h * T.cameraFloor + h / 2
     return {
       x: level.width > w ? clamp(cx, w / 2, level.width - w / 2) : level.width / 2,
       y: level.height > h ? clamp(cy, h / 2, level.height - h / 2) : level.height - h / 2,
     }
+  }
+
+  function stepShake(still) {
+    const now = state.time
+    let total = owl.vacuum ? T.shakeVacuum : 0
+    for (let i = shakes.length - 1; i >= 0; i--) {
+      const k = progress(now, shakes[i].start, shakes[i].seconds)
+      if (k >= 1) shakes.splice(i, 1)
+      else total += shakes[i].strength * (1 - k)
+    }
+    camera.shake = still ? 0 : Math.min(T.shakeMax, total)
+    const w = viewWidth()
+    const h = viewHeight()
+    const roomX = level.width > w ? [-camera.x, level.width - w - camera.x] : [0, 0]
+    const roomY = level.height > h ? [-camera.y, level.height - h - camera.y] : [0, 0]
+    camera.shakeX = clamp(Math.sin(now * 83) * camera.shake, roomX[0], roomX[1])
+    camera.shakeY = clamp(Math.cos(now * 97) * camera.shake, roomY[0], roomY[1])
   }
 
   function stepCamera() {
@@ -1530,16 +1602,48 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     focusX += (centerX(player) - focusX) * (1 - Math.exp(-T.focusRate * STEP))
     look += (lookDir * T.lookAhead - look) * (1 - Math.exp(-T.lookRate * STEP))
     const creative = state.mode === 'creative'
-    const zoom = creative ? Math.min(frame.zoom, director.creativeZoom) : director.cam?.zoom ?? 1
+    const still = creative && actionDown && settled
+    stepShake(still)
+    if (still) {
+      camera.mode = 'creative'
+      const w = viewWidth()
+      const h = viewHeight()
+      const edge = T.creativeEdge
+      const push = (v) => (v < edge ? -(edge - v) / edge : v > 1 - edge ? (v - (1 - edge)) / edge : 0)
+      const wishX = clamp(push((cursor.x - camera.x) / w), -1, 1) * T.creativePan * STEP
+      const wishY = clamp(push((cursor.y - camera.y) / h), -1, 1) * T.creativePan * STEP
+      const nextX = level.width > w ? clamp(camera.x + wishX, 0, level.width - w) : camera.x
+      const nextY = level.height > h ? clamp(camera.y + wishY, 0, level.height - h) : camera.y
+      const movedX = nextX - camera.x
+      const movedY = nextY - camera.y
+      camera.x = nextX
+      camera.y = nextY
+      outX += movedX
+      outY += movedY
+      frame.x += movedX
+      frame.y += movedY
+      focusPX += movedX
+      focusPY += movedY
+      return
+    }
+    const fixed = Boolean(scriptCenter(1, 1))
+    camera.mode = creative ? (settled ? 'creative' : 'enter') : fixed ? 'script' : 'follow'
+    const zoom = creative ? Math.min(frame.zoom, director.creativeZoom) : director.cam?.zoom ?? T.playZoom
     if (zoom !== zoomTo) {
-      zoomFrom = camera.zoom
+      zoomFrom = zoomBase
       zoomTo = zoom
       zoomClock = 0
     }
     zoomClock = Math.min(1, zoomClock + STEP / T.zoomTime)
-    camera.zoom = mix(zoomFrom, zoomTo, ease(zoomClock))
-    const onFigure = creative || (zoomTo > 1 && !(director.cam && director.cam.x != null && director.cam.y != null))
-    chestBlend = approach(chestBlend, onFigure ? 1 : 0, STEP / T.zoomTime)
+    zoomBase = mix(zoomFrom, zoomTo, ease(zoomClock))
+    if (punchPending) {
+      punchPending = false
+      punchAt = state.time
+    }
+    const punch = progress(state.time, punchAt, T.zoomPunchTime)
+    camera.zoom = zoomBase * (1 + T.zoomPunch * Math.sin(Math.PI * punch))
+    const closeUp = clamp((zoomTo - T.closeUpFrom) / (T.closeUpFull - T.closeUpFrom), 0, 1)
+    chestBlend = approach(chestBlend, creative ? 1 : fixed ? 0 : closeUp, STEP / T.zoomTime)
     let aimX = centerX(player)
     let aimY = player.y + player.h * T.chestHeight
     if (creative) {
@@ -1554,7 +1658,7 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
       aimX = frame.x
       aimY = frame.y
     }
-    const pull = 1 - Math.exp(-T.zoomFocusRate * STEP)
+    const pull = 1 - Math.exp(-(creative ? T.zoomFocusRate * 1.5 : T.zoomFocusRate) * STEP)
     focusPX += (aimX - focusPX) * pull
     focusPY += (aimY - focusPY) * pull
     const target = cameraCenter()
@@ -1562,12 +1666,26 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     centerX0 += (target.x - centerX0) * (1 - Math.exp(-T.cameraRateX * blend * STEP))
     centerY0 += (target.y - centerY0) * (1 - Math.exp(-T.cameraRateY * blend * STEP))
     const k = ease(chestBlend)
-    const cx = mix(centerX0, focusPX, k)
-    const cy = mix(centerY0, focusPY, k)
     const w = viewWidth()
     const h = viewHeight()
-    camera.x = level.width > w ? clamp(cx - w / 2, 0, level.width - w) : (level.width - w) / 2
-    camera.y = level.height > h ? clamp(cy - h / 2, 0, level.height - h) : level.height - h
+    const wantX = level.width > w ? clamp(mix(centerX0, focusPX, k), w / 2, level.width - w / 2) : level.width / 2
+    const wantY = level.height > h ? clamp(mix(centerY0, focusPY, k), h / 2, level.height - h / 2) : level.height - h / 2
+    const sx = (centerX(player) - (outX - w / 2)) / w
+    const sy = (player.y + player.h / 2 - (outY - h / 2)) / h
+    const returning = !fixed && state.time - director.camChanged < T.cameraReturn
+    if (returning && !creative) camera.mode = 'return'
+    const lost = !fixed && !creative && !returning && player.visible && (sx < 0.08 || sx > 0.92 || sy < 0.1 || sy > 0.9)
+    const limit = ((T.cameraMaxStep * (lost ? T.cameraCatchUp : 1)) / camera.zoom) * (STEP * 60)
+    const dx = wantX - outX
+    const dy = wantY - outY
+    const distance = Math.hypot(dx, dy)
+    const scale = distance > limit ? limit / distance : 1
+    outX += dx * scale
+    outY += dy * scale
+    if (creative && zoomClock >= 1 && chestBlend >= 1 && distance <= 0.5 && Math.hypot(aimX - focusPX, aimY - focusPY) < 1) settled = true
+    if (!creative) settled = false
+    camera.x = level.width > w ? clamp(outX - w / 2, 0, level.width - w) : (level.width - w) / 2
+    camera.y = level.height > h ? clamp(outY - h / 2, 0, level.height - h) : level.height - h
   }
 
   const idle = { left: false, right: false, up: false, down: false, jump: false, grab: false, creative: false, back: false, action: false, pick: null, cycle: 0, pointer: null }
@@ -1659,6 +1777,9 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
     place(state.camera, camera)
     state.camera.zoom = mix(camera.pzoom ?? camera.zoom, camera.zoom, alpha)
     state.camera.shake = camera.shake
+    state.camera.shakeX = camera.shakeX
+    state.camera.shakeY = camera.shakeY
+    state.camera.mode = camera.mode
     if (state.mode === 'creative' && pointerLive && pointerTarget) {
       state.cursor.x = state.camera.x + pointerTarget.x / state.camera.zoom
       state.cursor.y = state.camera.y + pointerTarget.y / state.camera.zoom
@@ -1704,12 +1825,16 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   }
 
   stepStory()
-  camera.zoom = director.cam?.zoom ?? 1
+  camera.zoom = director.cam?.zoom ?? T.playZoom
   zoomFrom = camera.zoom
   zoomTo = camera.zoom
+  zoomBase = camera.zoom
+  chestBlend = scriptCenter(1, 1) ? 0 : clamp((camera.zoom - T.closeUpFrom) / (T.closeUpFull - T.closeUpFrom), 0, 1)
   const start = cameraCenter()
   centerX0 = start.x
   centerY0 = start.y
+  outX = mix(centerX0, focusPX, ease(chestBlend))
+  outY = mix(centerY0, focusPY, ease(chestBlend))
   director.camChanged = -10
   camera.x = clamp(centerX0 - viewWidth() / 2, 0, Math.max(0, level.width - viewWidth()))
   camera.y = level.height > viewHeight() ? clamp(centerY0 - viewHeight() / 2, 0, level.height - viewHeight()) : level.height - viewHeight()
@@ -1720,6 +1845,12 @@ function createWorld({ level, character, recognize, hasNext, paletteIndex }) {
   }
 
   return { state, update, settle }
+}
+
+let observer = null
+
+export function observe(fn) {
+  observer = fn
 }
 
 export function createEngine({ level, levels, character, recognize = stagedRecognizer }) {
@@ -1740,6 +1871,7 @@ export function createEngine({ level, levels, character, recognize = stagedRecog
       world.state.events.push({ type: 'level', x: world.state.player.x, y: world.state.player.y, id: index })
     }
     Object.assign(state, world.state, { level: index })
+    if (observer) observer({ state, input, dt, level: list[index] })
   }
 
   return { state, update }

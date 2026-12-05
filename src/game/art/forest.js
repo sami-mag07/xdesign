@@ -222,13 +222,15 @@ export function bigTree(ctx, th, x, base, height, slump = 0, roof = null) {
   fill(ctx, poly([[tx + 28, top + 96], [tx + 120, top + 48 + sag * 0.9], [tx + 118, top + 34 + sag * 0.9], [tx + 28, top + 54]], 5), bark)
   const squash = 1 - slump * 0.3
   if (roof) {
-    ctx.fillStyle = css(th.ink(mix(PAL.petrol, PAL.deep, 0.45)))
+    ctx.fillStyle = css(th.ink(PAL.petrol))
     ctx.beginPath()
-    for (let i = 0, cx = roof.from; cx <= roof.to; i++, cx += 104) {
-      const r = 78 + 22 * Math.sin(i * 1.9)
-      const cy = roof.y + 14 * Math.sin(i * 1.3) + sag * 0.5
-      ctx.moveTo(cx + r, cy)
-      ctx.ellipse(cx, cy, r, r * 0.72 * squash, 0, 0, Math.PI * 2)
+    for (let i = 0, cx = roof.from; cx <= roof.to; i++, cx += 250 + 40 * Math.sin(i * 2.3)) {
+      if (roof.open.some(([a, b]) => cx > a - 110 && cx < b + 110)) continue
+      const cy = roof.y + 10 * Math.sin(i * 1.3) + sag * 0.5
+      for (const [dx, dy, rx, ry] of [[0, 0, 74, 34], [-58, 12, 46, 26], [60, 10, 50, 28]]) {
+        ctx.moveTo(cx + dx + rx, cy + dy)
+        ctx.ellipse(cx + dx, cy + dy, rx, ry * squash, 0, 0, Math.PI * 2)
+      }
     }
     ctx.fill()
   }

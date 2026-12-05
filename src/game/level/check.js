@@ -121,7 +121,7 @@ function analyse(level) {
   return { notes, problems }
 }
 
-function createBot(level) {
+function createBot(level, falls = false) {
   let lastJump = false
   let leaping = false
   let sweep = 1
@@ -134,6 +134,7 @@ function createBot(level) {
     return (dx > tol ? 'R' : dx < -tol ? 'L' : '') + (dy > tol ? 'D' : dy < -tol ? 'U' : '')
   }
 
+  const fallen = new Set()
   const walk = (s) => {
     const p = s.player
     const feet = p.y + p.h
@@ -142,6 +143,11 @@ function createBot(level) {
     const below = things.some((o) => o.x <= probeX && o.x + o.w >= probeX && o.y >= feet - 1)
     const ahead = { x: p.x + p.w, y: p.y, w: 20, h: p.h - 7 }
     const wall = level.solids.some((o) => !o.oneWay && overlap(ahead, o))
+    const pit = !below && !wall && !things.some((o) => o.x <= probeX && o.x + o.w >= probeX)
+    const gapId = Math.round(probeX / 96)
+    if (falls && p.y > level.height) for (const d of [-2, -1, 0, 1, 2]) fallen.add(Math.round((p.x + 12) / 96) + d)
+    if (falls && pit && !fallen.has(gapId)) return 'R'
+    if (falls && !below && !wall && fallen.has(gapId) && !p.onGround && !leaping) return ''
     const want = (p.onGround || (p.vy > -230 && p.vy < 120)) && (wall || !below)
     if (p.vy >= 0) leaping = false
     const start = want && !lastJump && !leaping
@@ -234,7 +240,10 @@ function createBot(level) {
   return { walk, paint, scribble, line, steer, openCreative, closeCreative, moveCloud, tap }
 }
 
-function planGreyForest(level, bot, { clumsy }) {
+function planGreyForest(level, bot, options = {}) {
+  const clumsy = options.clumsy || options.style === 'fall'
+  const silly = options.style === 'silly'
+  const early = options.style === 'early'
   const columns = skyline(level)
   const floor = columns[Math.floor(level.spawn.x / G)]
   const from = columns.findIndex((c, i) => c === null && columns.slice(i, i + 5).every((v) => v === null))
@@ -272,6 +281,13 @@ function planGreyForest(level, bot, { clumsy }) {
         ]
       : []),
     bot.openCreative,
+    ...(silly
+      ? [
+          ...bot.line('a cloud high in the sky', gapX + 40, floor - 200, gapX + 220),
+          ...bot.line('a cloud over solid ground', gapX - 30, floor - 60, gapX - 30 + 170),
+          ...bot.line('a cloud high on the far side', gapX + 230, floor - 170, gapX + 400),
+        ]
+      : []),
     ...bot.line('first cloud', gapX + 35, floor + 12, gapX + 205),
     ...bot.line('second cloud', gapX + 219, floor + 12, gapX + 389),
     { name: 'see two clouds in the gap', timeout: 2, keys: () => '', until: (s) => clouds(s).length >= 2 },
@@ -279,9 +295,11 @@ function planGreyForest(level, bot, { clumsy }) {
     { name: 'cross on the drawn clouds', timeout: 20, keys: (s) => bot.walk(s), until: (s) => s.player.onGround && s.player.x >= gapEnd + 8 },
     { name: 'walk to the high wall', timeout: 15, keys: (s) => bot.walk(s), until: (s) => s.player.onGround && s.player.x + s.player.w >= wallX - 200 },
     bot.openCreative,
+    ...(silly ? bot.line('a cloud too high to use', wallX - 180, floor - 190, wallX - 10) : []),
     ...bot.line('a step', wallX - 165, floor - 64 + 12, wallX - 2),
     bot.closeCreative,
     { name: 'climb the wall over the step', timeout: 15, keys: (s) => bot.walk(s), until: (s) => s.player.onGround && s.player.y + s.player.h <= wallTop + 1 && s.player.x >= wallX },
+    ...(early ? [bot.openCreative, { name: 'draw before the logs lie', timeout: 8, keys: (s, t) => `${t % 1.5 < 1.3 ? 'A' : ''}${Math.floor(t * 1.2) % 2 ? 'L' : 'R'}${s.cursor.y < floor - 120 ? 'D' : s.cursor.y > floor - 80 ? 'U' : ''}`, until: (s, t) => t > 5 }, bot.closeCreative] : []),
     { name: 'walk to the logs', timeout: 15, keys: (s) => bot.walk(s), until: (s) => s.player.onGround && s.player.x + s.player.w >= logLeft - 40 },
     { name: 'wait for the logs to land', timeout: 10, keys: () => '', until: (s) => logs.every((l) => s.bodies.some((b) => b.id === l.id && b.y + b.h >= floor - 1)) && s.drawing.active },
     bot.openCreative,
@@ -312,18 +330,21 @@ function route(level) {
   return { top, path: search(ground, []) ?? [] }
 }
 
-function planOwlsTree(level, bot) {
+function planOwlsTree(level, bot, options = {}) {
   const { top, path } = route(level)
   let lastJump = false
   let leaping = false
   let standing = 0
-  const climbTo = (target) => ({
-    name: `jump up to the branch at ${target.x},${target.y}`,
-    timeout: 12,
+  const known = [...path, top]
+  const climbTo = (goal) => ({
+    name: `jump up to the branch at ${goal.x},${goal.y}`,
+    timeout: 40,
     keys: (s) => {
       const p = s.player
       const feet = p.y + p.h
       if (p.onGround) standing = feet
+      const lower = known.slice(0, known.indexOf(goal) + 1).filter((n) => n.y < standing - 1).sort((a, b) => b.y - a.y)
+      const target = lower[0] ?? goal
       const cx = p.x + p.w / 2
       const tx = Math.min(target.x + target.w / 2, target.x + 96)
       const within = cx > target.x + 14 && cx < target.x + target.w - 14
@@ -337,12 +358,13 @@ function planOwlsTree(level, bot) {
       lastJump = jump
       return `${within && !p.onGround ? '' : dir}${jump ? 'J' : ''}`
     },
-    until: (s) => s.player.onGround && Math.abs(s.player.y + s.player.h - target.y) < 1 && s.player.x + s.player.w > target.x && s.player.x < target.x + target.w,
+    until: (s) => s.player.onGround && Math.abs(s.player.y + s.player.h - goal.y) < 1 && s.player.x + s.player.w > goal.x && s.player.x < goal.x + goal.w,
   })
   const wake = (node) => [
     bot.openCreative,
     bot.paint(node.id),
     bot.closeCreative,
+    ...(options.style === 'back' ? [{ name: 'walk back off the branch', timeout: 6, keys: (s) => (s.player.x + 12 < level.tree.x ? 'L' : 'R'), until: (s, t) => t > 2.5 }, { name: 'land after the fall', timeout: 5, keys: () => '', until: (s) => s.player.onGround }] : []),
     { name: `wait for the branch of ${node.id}`, timeout: 5, keys: () => '', until: (s) => (s.branches.find((b) => b.id === node.id)?.growth ?? 0) >= 1 },
     climbTo(node),
   ]
@@ -365,14 +387,143 @@ function planOwlsTree(level, bot) {
   ]
 }
 
+const IDLE = /^(wait|watch|listen|come out|sleep|see |stand again|land after)/
+const MOVES = /^(walk to|run to|cross|climb the wall)/
+const PEN = /^(draw|lift|paint the owl, row|carry|drop|enter the hut|grab|move the pen|move the brush|paint )/
+
+function restyle(steps, style) {
+  if (style === 'slow') {
+    return steps.flatMap((step) => (PEN.test(step.name) ? [step] : [{ name: `dawdle before "${step.name}"`, timeout: 11, keys: () => '', until: (s, t) => t > 10 || s.finished }, step]))
+  }
+  if (style === 'hasty') {
+    const mash = (s, t) => (t % 0.25 < 0.03 ? 'V' : t % 0.25 > 0.12 && t % 0.25 < 0.16 ? 'AJ' : '')
+    const settle = { name: 'settle back into play mode', timeout: 4, keys: (s, t) => (s.mode === 'creative' && t % 0.4 < 0.03 ? 'V' : ''), until: (s) => s.mode === 'play' }
+    return steps.flatMap((step, i) => {
+      if (!IDLE.test(step.name)) return [step]
+      const next = steps[i + 1]?.name ?? ''
+      return [{ ...step, keys: mash }, ...(next === 'open creative mode' || next === 'leave creative mode' || IDLE.test(next) ? [] : [settle])]
+    })
+  }
+  if (style === 'back') {
+    return steps.flatMap((step) => (MOVES.test(step.name) ? [{ name: `walk back before "${step.name}"`, timeout: 4, keys: () => 'L', until: (s, t) => t > 2.5 }, { name: 'stand still again', timeout: 6, keys: () => '', until: (s) => s.player.onGround }, step] : [step]))
+  }
+  return steps
+}
+
+function createMonitor(level) {
+  const lasts = new Map()
+  const spoken = new Set()
+  for (const beat of level.beats) {
+    for (const step of beat.script ?? []) {
+      for (const b of [step.bubble, step.idle?.bubble]) {
+        if (!b?.for) continue
+        lasts.set(b.text, b.for)
+        if (b.who !== 'hint') spoken.add(b.text)
+      }
+    }
+  }
+  const cuts = []
+  const locks = []
+  const hints = []
+  const bubbles = []
+  let bubble = null
+  let lock = null
+  let hint
+  let quiet = null
+  let longest = { seconds: 0 }
+  let last = null
+  return {
+    watch(s, t) {
+      const text = s.bubble?.text ?? null
+      if (text !== (bubble?.text ?? null)) {
+        if (bubble && lasts.has(bubble.text) && t - bubble.at < lasts.get(bubble.text) - 0.1) cuts.push({ text: bubble.text, spoken: spoken.has(bubble.text), shown: t - bubble.at, wanted: lasts.get(bubble.text), beat: bubble.beat, by: text })
+        bubble = text ? { text, at: t, beat: s.beat } : null
+        if (text) bubbles.push({ at: t, beat: s.beat, who: s.bubble.who, text })
+      }
+      const held = s.locked || s.player.visible === false
+      if (held && !lock) lock = { at: t, beat: s.beat }
+      if (!held && lock) {
+        locks.push({ ...lock, seconds: t - lock.at })
+        lock = null
+      }
+      const line = `${s.hint ?? '-'}${s.sign.visible ? ` [${s.sign.key}]` : ''}`
+      if (line !== hint) {
+        hint = line
+        hints.push({ at: t, beat: s.beat, mode: s.mode, line: line.replace('\n', ' / ') })
+      }
+      const now = { ox: s.owl.x, oy: s.owl.y, cx: s.camera.x, cy: s.camera.y, zoom: s.camera.zoom, dark: s.dark, color: s.color, px: s.player.x, py: s.player.y }
+      const still = last && Object.keys(now).every((k) => Math.abs(now[k] - last[k]) < 0.02) && !s.events.length && !s.bubble
+      last = now
+      if (still && held && s.mode === 'play') {
+        if (!quiet) quiet = { at: t, beat: s.beat }
+        if (t - quiet.at > longest.seconds) longest = { seconds: t - quiet.at, at: quiet.at, beat: quiet.beat }
+      } else quiet = null
+    },
+    finish(t) {
+      if (lock) locks.push({ ...lock, seconds: t - lock.at })
+      return { cuts, locks, hints, bubbles, longest }
+    },
+  }
+}
+
+const STYLES = [
+  ['slow', 'waits 10 s before every move'],
+  ['hasty', 'hammers V, Space and jump in every pause'],
+  ['back', 'walks back before every stretch'],
+  ['fall', 'walks into every gap once'],
+  ['silly', 'draws clouds in useless places first'],
+  ['early', 'draws before the second logs lie'],
+]
+
+function styles(index) {
+  const level = levels[index]
+  console.log(`\n== Level ${index + 1}: ${level.name}, ways of playing ==`)
+  let ok = true
+  for (const [style, what] of [['', 'plays straight through'], ...STYLES]) {
+    if (level.id !== 'grey-forest' && ['fall', 'silly', 'early'].includes(style)) continue
+    for (const character of characters) {
+      let result
+      try {
+        result = play(index, character, { style })
+      } catch (error) {
+        console.log(`  FAIL  ${(style || 'plain').padEnd(6)} ${character.name.padEnd(10)} ${error.stack.split('\n').slice(0, 2).join(' ')}`)
+        ok = false
+        continue
+      }
+      const f = result.findings
+      const longLocks = f.locks.filter((l) => l.seconds > 1.55 && !['meadow', 'sad', 'morning', 'colour', 'owl', 'hut'].includes(l.beat))
+      const notes = []
+      if (result.counts.respawn) notes.push(`${result.counts.respawn} falls`)
+      if (f.cuts.length) notes.push(`cut bubbles: ${f.cuts.map((c) => `${c.spoken ? 'SPOKEN ' : ''}"${c.text.slice(0, 28)}" ${fmt(c.shown)} of ${fmt(c.wanted)} s in ${c.beat}`).join('; ')}`)
+      if (f.longest.seconds > 6) notes.push(`dead time ${fmt(f.longest.seconds)} s in ${f.longest.beat}`)
+      if (longLocks.length) notes.push(`locked ${longLocks.map((l) => `${fmt(l.seconds)} s in ${l.beat}`).join(', ')}`)
+      console.log(`  ${result.failure ? 'FAIL' : 'pass'}  ${(style || 'plain').padEnd(6)} ${character.name.padEnd(10)} ${fmt(result.total).padStart(6)} s  ${what}${notes.length ? `\n        ${notes.join('\n        ')}` : ''}`)
+      if (result.failure) {
+        console.log(`        ${result.failure}`)
+        ok = false
+      }
+      if (!style && character === characters[0] && process.argv.includes('--timeline')) {
+        console.log('        hint line and key sign over time:')
+        for (const h of f.hints) console.log(`          ${fmt(h.at).padStart(6)}  ${h.beat.padEnd(7)} ${h.mode.padEnd(8)} ${h.line}`)
+        console.log('        bubbles:')
+        for (const b of f.bubbles) console.log(`          ${fmt(b.at).padStart(6)}  ${b.beat.padEnd(7)} ${b.who.padEnd(6)} ${b.text}`)
+        console.log('        locks:')
+        for (const l of f.locks) console.log(`          ${fmt(l.at).padStart(6)}  ${l.beat.padEnd(7)} ${fmt(l.seconds)} s`)
+      }
+    }
+  }
+  return ok
+}
+
 const PLANS = { 'grey-forest': planGreyForest, 'owls-tree': planOwlsTree }
 
 function play(index, character, options = {}) {
   const level = levels[index]
   const engine = createEngine({ levels: levels.slice(index), level, character })
   const { state } = engine
-  const bot = createBot(level)
-  const steps = PLANS[level.id](level, bot, options)
+  const bot = createBot(level, options.style === 'fall')
+  const steps = restyle(PLANS[level.id](level, bot, options), options.style)
+  const monitor = createMonitor(level)
   const seen = new Set()
   const counts = {}
   const beats = [{ id: state.beat, at: 0 }]
@@ -402,6 +553,7 @@ function play(index, character, options = {}) {
       seen.add(e.type)
       counts[e.type] = (counts[e.type] ?? 0) + 1
     }
+    monitor.watch(state, clock)
     if ((state.level ?? 0) !== startLevel) break
     if (state.beat !== beats[beats.length - 1].id) beats.push({ id: state.beat, at: clock })
     if (state.beat === 'run') {
@@ -410,7 +562,7 @@ function play(index, character, options = {}) {
   }
   const total = clock
   const durations = beats.map((b, i) => ({ id: b.id, seconds: (beats[i + 1]?.at ?? total) - b.at })).filter((b) => b.id !== 'done')
-  return { level, failure, durations, total, counts, night, noCreative }
+  return { level, failure, durations, total, counts, night, noCreative, findings: monitor.finish(clock) }
 }
 
 function report(index) {
@@ -451,7 +603,9 @@ function report(index) {
   return ok
 }
 
-const wanted = process.argv[2] ? [Number(process.argv[2]) - 1] : levels.map((_, i) => i)
-const results = wanted.map(report)
+const args = process.argv.slice(2)
+const number = args.find((a) => /^\d+$/.test(a))
+const wanted = number ? [Number(number) - 1] : levels.map((_, i) => i)
+const results = wanted.map(args.includes('--styles') ? styles : report)
 console.log(results.every(Boolean) ? '\nAll levels play from start to end.' : '\nNot everything passes, see above.')
 process.exit(results.every(Boolean) ? 0 : 1)
