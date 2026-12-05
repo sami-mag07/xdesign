@@ -610,6 +610,35 @@ function createScene(level) {
         }
       })
     }
+    const distant = { ...theme, ink: c => mix(theme.ink(c), theme.ink(PAL.mist), 0.38), light: false, moon: false }
+    for (const b of state.bodies ?? []) {
+      if (!b.background || b.kind === 'crane') continue
+      ctx.save()
+      ctx.translate(b.x + b.w / 2, b.y + b.h)
+      ctx.scale(0.82, 0.82)
+      ctx.translate(-b.x - b.w / 2, -b.y - b.h)
+      drawBody(ctx, distant, b)
+      ctx.restore()
+    }
+    ctx.restore()
+    back('play', 1)
+    ctx.fillStyle = css(theme.ink(TONE.earthLow))
+    ctx.fillRect(-VIEW_W, worldH - camY - 1, VIEW_W * 3, VIEW_H * 2)
+    ctx.save()
+    ctx.translate(-camX, -camY)
+    if (hutBox && level.night && night > 0.3) {
+      const glow = clamp(night * 1.6 - 0.3, 0, 1)
+      const wx = hutBox.x + HUT_BOX.w * (1 - doorAt - 0.1 * Math.sign(0.5 - doorAt))
+      const lean = doorAt > 0.5 ? -1 : 1
+      ctx.fillStyle = css(WINDOW_LIGHT, 0.3 * glow)
+      ctx.beginPath()
+      ctx.moveTo(wx - 15, hutBox.base - 41)
+      ctx.lineTo(wx + 15, hutBox.base - 41)
+      ctx.lineTo(wx + 15 + lean * 96 + 26, hutBox.base + 16)
+      ctx.lineTo(wx - 15 + lean * 96 - 26, hutBox.base + 16)
+      ctx.closePath()
+      ctx.fill()
+    }
     drawFlowers(ctx, theme, state, flowers, camX)
     for (const b of state.bodies ?? []) {
       if (b.held || b.x + b.w < camX - 300 || b.x > camX + VIEW_W + 300) continue
