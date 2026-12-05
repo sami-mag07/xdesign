@@ -2,6 +2,7 @@ import { createEngine } from './engine/index.js'
 import { testLevel } from './engine/testLevel.js'
 import { characters } from './characters.js'
 import voices from './sound/voices.json'
+import { asset } from '../asset.js'
 
 export const SCREEN = { width: 640, height: 486 }
 
@@ -101,7 +102,7 @@ export function mountGame(container, options = {}) {
     voice?.pause()
     voice = null
     if (!key || !heard || !voices[key]) return
-    voice = new Audio(voices[key])
+    voice = new Audio(asset(voices[key]))
     voice.volume = 0.9
     voice.play().catch(() => {})
   }

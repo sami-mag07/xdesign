@@ -3,6 +3,7 @@ import Olive from './Olive.jsx'
 import { Globe, LogoMark, Wordmark } from './brand.jsx'
 import storiesJson from './stories.json'
 import { sharedAudio, storyVideo } from './media.js'
+import { asset } from '../asset.js'
 
 // The news show: the rundown of stories, the logic that steps through it, and the studio that
 // renders it. Used by /labs/presenter and by the bedroom TV in the main app.
@@ -120,7 +121,7 @@ export function Newsroom({ story, segment, auto, onDone, voice = false }) {
     if (!v) return
     // the unlock (or another story) may have left a different source in it; set it early so the
     // video is ready by the time its segment comes
-    if (story.video && v.getAttribute('src') !== story.video) v.src = story.video
+    if (story.video && v.getAttribute('src') !== asset(story.video)) v.src = asset(story.video)
     if (segment !== 'video') return v.pause()
     v.currentTime = 0
     setVideoTime(0)
@@ -248,7 +249,7 @@ const VOICE = Object.values(import.meta.glob('./olive-voice.json', { eager: true
 
 // The recording for a line, unless the line was rewritten after it was recorded.
 function voiceFor(key, text) {
-  return VOICE[key]?.text === text ? `/voices/olive/${key}.mp3` : null
+  return VOICE[key]?.text === text ? asset(`/voices/olive/${key}.mp3`) : null
 }
 
 // Shows a line in the bubble. With a recording, the text follows the audio and Olive talks
