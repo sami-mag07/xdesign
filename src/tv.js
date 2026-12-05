@@ -5,6 +5,8 @@ const set = document.querySelector('.tv-set')
 const glass = document.getElementById('glass')
 const picture = document.getElementById('picture')
 
+if (new URLSearchParams(window.location.search).has('still')) document.querySelector('.tv-feed').classList.remove('on')
+
 const fit = () => {
   const scale = Math.min((window.innerWidth - 40) / (SCREEN.width + 68), (window.innerHeight - 60) / (SCREEN.height + 96))
   set.style.transform = `scale(${Math.max(0.3, scale)})`

@@ -1,8 +1,12 @@
 export const STEP = 1 / 120
 export const VIEW = { width: 640, height: 486 }
+export const GRID = 32
 
 export const TUNING = {
   gravity: 1800,
+  apexGravityScale: 0.5,
+  apexSpeed: 70,
+  fallGravityScale: 1.15,
   maxFall: 900,
   playerWidth: 24,
   playerHeight: 30,
@@ -18,16 +22,26 @@ export const TUNING = {
   coyote: 0.1,
   jumpBuffer: 0.12,
   pushSpeed: 70,
-  dragSpeed: 60,
+  pushAccel: 400,
+  bodyFriction: 600,
+  dragSpeed: 70,
   dragHopVelocity: 150,
   grabReach: 6,
   stepUp: 6,
+  holeSnap: 3,
   paintEvery: 0.12,
   paintRadius: 16,
   landRadius: 22,
   potRadius: 220,
   potSize: 32,
-  lookAhead: 70,
+  lookAhead: 90,
+  lookRate: 2,
+  focusRate: 6,
+  cameraRateX: 5,
+  cameraRateY: 3,
+  cameraReturn: 2,
+  cameraFloor: 0.68,
+  cameraHeadroom: 150,
   introDuration: 10,
   endDuration: 10,
   colorRate: 0.4,
@@ -36,6 +50,7 @@ export const TUNING = {
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 const approach = (v, target, amount) => (v < target ? Math.min(target, v + amount) : Math.max(target, v - amount))
 const ease = (t) => t * t * (3 - 2 * t)
+const mix = (a, b, k) => a + (b - a) * k
 
 const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
 
@@ -49,7 +64,7 @@ function sampleTrack(track, t) {
   const a = track[i - 1]
   const b = track[i]
   const k = ease((t - a.t) / (b.t - a.t))
-  return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }
+  return { x: mix(a.x, b.x, k), y: mix(a.y, b.y, k) }
 }
 
 export function createEngine({ level }) {
@@ -61,6 +76,7 @@ export function createEngine({ level }) {
   const endDuration = outro.duration ?? T.endDuration
   const drainStart = intro.drainAt ?? introDuration * 0.3
   const drainEnd = drainStart + (intro.drainDuration ?? introDuration * 0.5)
+  const fullJumpHeight = (T.jumpVelocity * T.jumpVelocity) / (2 * T.gravity)
 
   const player = {
     x: level.spawn.x,
@@ -81,10 +97,12 @@ export function createEngine({ level }) {
     kind: b.kind ?? 'crate',
     x: b.x,
     y: b.y,
-    w: b.w ?? 32,
-    h: b.h ?? 32,
+    w: b.w ?? GRID,
+    h: b.h ?? GRID,
+    vx: 0,
     vy: 0,
     grounded: false,
+    pushedNow: false,
     mass: b.mass ?? 1,
     pushable: b.pushable ?? true,
     home: { x: b.x, y: b.y },
@@ -99,16 +117,20 @@ export function createEngine({ level }) {
     done: false,
   }))
 
+  const villain = { x: level.spawn.x + 180, y: level.spawn.y - 140, visible: false }
+  const camera = { x: 0, y: 0 }
+  const moving = [player, ...bodies, villain, camera]
+
   const state = {
     time: 0,
     phase: 'intro',
     phaseTime: 0,
     finished: false,
-    player,
-    bodies,
+    player: { ...player },
+    bodies: bodies.map((b) => ({ id: b.id, kind: b.kind, x: b.x, y: b.y, w: b.w, h: b.h })),
     pots,
-    villain: { x: level.spawn.x + 180, y: level.spawn.y - 140, visible: false },
-    camera: { x: 0, y: 0 },
+    villain: { ...villain },
+    camera: { ...camera },
     color: 1,
     events: [],
   }
@@ -118,12 +140,17 @@ export function createEngine({ level }) {
   let jumpBuffer = 0
   let coyote = 0
   let jumping = false
+  let hopping = false
+  let hopBase = 0
   let hopRest = 0
   let pushTimer = 0
   let pushEventTimer = 0
   let paintTimer = 0
   let squashVelocity = 0
   let look = 0
+  let lookDir = 1
+  let focusX = player.x + player.w / 2
+  let floorY = player.y + player.h
   let grabbed = null
   let grabGap = 0
   let drained = false
@@ -132,6 +159,7 @@ export function createEngine({ level }) {
 
   const emit = (type, x, y, extra) => state.events.push({ type, x, y, ...extra })
   const centerX = (o) => o.x + o.w / 2
+  const feet = () => player.y + player.h
 
   function setPhase(phase) {
     state.phase = phase
@@ -144,12 +172,16 @@ export function createEngine({ level }) {
     return false
   }
 
+  function ridersOf(body) {
+    return bodies.filter(
+      (o) => o !== body && Math.abs(o.y + o.h - body.y) < 0.5 && o.x < body.x + body.w && o.x + o.w > body.x,
+    )
+  }
+
   function moveBodyX(body, dx, pushed = false) {
     if (!dx) return 0
     const startX = body.x
-    const riders = bodies.filter(
-      (o) => o !== body && Math.abs(o.y + o.h - body.y) < 0.5 && o.x < body.x + body.w && o.x + o.w > body.x,
-    )
+    const riders = ridersOf(body)
     body.x = clamp(body.x + dx, 0, level.width - body.w)
     const hit = (o) => {
       if (!overlap(body, o)) return
@@ -163,6 +195,22 @@ export function createEngine({ level }) {
     return moved
   }
 
+  function settleIntoHole(body) {
+    if (!body.grounded) return
+    const probe = { x: body.x + T.holeSnap, y: body.y + 1, w: body.w - 2 * T.holeSnap, h: body.h }
+    if (blockedAt(probe, body) || overlap(probe, player)) return
+    const aligned = Math.round(body.x / GRID) * GRID
+    if (aligned === body.x || Math.abs(aligned - body.x) > T.holeSnap) return
+    const here = { x: aligned, y: body.y, w: body.w, h: body.h }
+    const below = { x: aligned, y: body.y + 1, w: body.w, h: body.h }
+    if (blockedAt(here, body) || blockedAt(below, body) || overlap(here, player) || overlap(below, player)) return
+    const riders = ridersOf(body)
+    const delta = aligned - body.x
+    body.x = aligned
+    body.vx = 0
+    for (const r of riders) moveBodyX(r, delta)
+  }
+
   function notePush(body) {
     pushTimer = 0.15
     if (pushEventTimer <= 0) {
@@ -172,7 +220,7 @@ export function createEngine({ level }) {
   }
 
   function tryStepUp(o) {
-    const depth = player.y + player.h - o.y
+    const depth = feet() - o.y
     if (player.vy < 0 || depth <= 0 || depth > T.stepUp) return false
     const lifted = { x: player.x, y: o.y - player.h, w: player.w, h: player.h }
     if (blockedAt(lifted)) return false
@@ -191,11 +239,18 @@ export function createEngine({ level }) {
     }
     for (const b of bodies) {
       if (!overlap(player, b) || tryStepUp(b)) continue
-      const depth = sign > 0 ? player.x + player.w - b.x : b.x + b.w - player.x
       if (dir === sign && b.pushable && b.grounded) {
         const speed = (grabbed === b ? T.dragSpeed : T.pushSpeed) / b.mass
-        if (moveBodyX(b, sign * Math.min(depth, speed * STEP), true)) notePush(b)
-        player.vx = sign * Math.min(Math.abs(player.vx), speed)
+        if (b.vx * sign < 0) b.vx = 0
+        b.vx = approach(b.vx, sign * speed, (T.pushAccel / b.mass) * STEP)
+        b.pushedNow = true
+        if (moveBodyX(b, b.vx * STEP, true)) {
+          notePush(b)
+          settleIntoHole(b)
+        } else {
+          b.vx = 0
+        }
+        player.vx = sign * Math.min(Math.abs(player.vx), Math.max(Math.abs(b.vx), 20))
       } else {
         player.vx = 0
       }
@@ -221,12 +276,24 @@ export function createEngine({ level }) {
     return ground
   }
 
+  function freePlayer() {
+    for (const b of bodies) {
+      if (!overlap(player, b)) continue
+      const left = { x: b.x - player.w, y: player.y, w: player.w, h: player.h }
+      const right = { x: b.x + b.w, y: player.y, w: player.w, h: player.h }
+      const options = [left, right]
+        .filter((r) => r.x >= 0 && r.x + r.w <= level.width && !blockedAt(r))
+        .sort((p, q) => Math.abs(p.x - player.x) - Math.abs(q.x - player.x))
+      if (options.length > 0) player.x = options[0].x
+    }
+  }
+
   function findGrab() {
     let best = null
     let bestScore = Infinity
     for (const b of bodies) {
       if (!b.pushable || !b.grounded) continue
-      const shared = Math.min(player.y + player.h, b.y + b.h) - Math.max(player.y, b.y)
+      const shared = Math.min(feet(), b.y + b.h) - Math.max(player.y, b.y)
       if (shared < player.h * 0.5) continue
       const right = b.x - (player.x + player.w)
       const left = player.x - (b.x + b.w)
@@ -249,7 +316,7 @@ export function createEngine({ level }) {
     if (grabbed) {
       const side = grabSide()
       const gap = side > 0 ? grabbed.x - (player.x + player.w) : player.x - (grabbed.x + grabbed.w)
-      const shared = Math.min(player.y + player.h, grabbed.y + grabbed.h) - Math.max(player.y, grabbed.y)
+      const shared = Math.min(feet(), grabbed.y + grabbed.h) - Math.max(player.y, grabbed.y)
       if (!input.grab || !grabbed.grounded || gap > T.grabReach + 4 || shared < 4) grabbed = null
     }
     if (!grabbed && input.grab && player.onGround) {
@@ -267,7 +334,28 @@ export function createEngine({ level }) {
     const side = grabSide()
     const target = side > 0 ? player.x + player.w + grabGap : player.x - grabGap - grabbed.w
     const delta = target - grabbed.x
-    if (delta * side < -0.001 && moveBodyX(grabbed, delta)) notePush(grabbed)
+    if (delta * side >= -0.001) return
+    grabbed.vx = 0
+    grabbed.pushedNow = true
+    if (moveBodyX(grabbed, delta)) {
+      notePush(grabbed)
+      settleIntoHole(grabbed)
+    }
+  }
+
+  function startJump(dir, velocity) {
+    player.vy = -velocity
+    if (dir) player.vx = dir * T.airSpeed
+    player.onGround = false
+    jumping = true
+    hopping = false
+    jumpBuffer = 0
+    coyote = 0
+    grabbed = null
+    player.grabbing = false
+    player.squash = 1.3
+    squashVelocity = 0
+    emit('hop', centerX(player), feet(), { r: 2 })
   }
 
   function stepPlayer(input, jumpPressed) {
@@ -275,33 +363,31 @@ export function createEngine({ level }) {
     const wasOnGround = player.onGround
     const fallSpeed = player.vy
 
+    freePlayer()
     updateGrab(input)
     if (grabbed) player.facing = grabSide()
     else if (dir) player.facing = dir
+    if (dir) lookDir = dir
 
     jumpBuffer = jumpPressed ? T.jumpBuffer : Math.max(0, jumpBuffer - STEP)
     coyote = player.onGround ? T.coyote : Math.max(0, coyote - STEP)
     hopRest = Math.max(0, hopRest - STEP)
 
-    if (jumpBuffer > 0 && coyote > 0) {
-      player.vy = -T.jumpVelocity
-      if (dir) player.vx = dir * T.airSpeed
-      player.onGround = false
-      jumping = true
-      jumpBuffer = 0
-      coyote = 0
-      grabbed = null
-      player.grabbing = false
-      player.squash = 1.3
-      squashVelocity = 0
-      emit('hop', centerX(player), player.y + player.h, { r: 2 })
+    const risen = hopBase - feet()
+    if (jumpBuffer > 0 && coyote > 0 && !hopping) {
+      startJump(dir, T.jumpVelocity)
+    } else if (jumpBuffer > 0 && hopping && risen > -8) {
+      startJump(dir, Math.sqrt(2 * T.gravity * Math.max(8, fullJumpHeight - risen)))
     } else if (player.onGround && dir && hopRest <= 0) {
       player.vy = -(grabbed ? T.dragHopVelocity : T.hopVelocity)
       player.vx = dir * (grabbed ? T.dragSpeed : T.hopSpeed)
       player.onGround = false
+      hopping = true
+      hopBase = feet()
+      coyote = 0
       player.squash = 1.15
       squashVelocity = 0
-      emit('hop', centerX(player), player.y + player.h, { r: 1 })
+      emit('hop', centerX(player), feet(), { r: 1 })
     }
 
     if (jumping && !input.jump && player.vy < -T.jumpCut) player.vy = -T.jumpCut
@@ -310,13 +396,16 @@ export function createEngine({ level }) {
     if (player.onGround) {
       player.vx = approach(player.vx, 0, T.groundFriction * STEP)
     } else if (dir) {
-      const top = grabbed ? T.dragSpeed : jumping || Math.abs(player.vx) > T.hopSpeed ? T.airSpeed : T.hopSpeed
+      const top = grabbed ? T.dragSpeed : hopping && Math.abs(player.vx) <= T.hopSpeed ? T.hopSpeed : T.airSpeed
       player.vx = approach(player.vx, dir * top, T.airAccel * STEP)
     } else {
       player.vx = approach(player.vx, 0, T.airDrag * STEP)
     }
 
-    player.vy = Math.min(T.maxFall, player.vy + T.gravity * STEP)
+    let gravity = T.gravity
+    if (player.vy > 0) gravity *= T.fallGravityScale
+    else if (jumping && input.jump && player.vy > -T.apexSpeed) gravity *= T.apexGravityScale
+    player.vy = Math.min(T.maxFall, player.vy + gravity * STEP)
 
     movePlayerX(player.vx * STEP, dir)
     pullGrabbed()
@@ -329,29 +418,31 @@ export function createEngine({ level }) {
 
     if (player.onGround && !wasOnGround) {
       const impact = clamp(fallSpeed / 600, 0.2, 1)
+      hopping = false
       player.squash = 1 - 0.35 * impact
       squashVelocity = 0
       hopRest = T.hopRest + 0.05 * impact
       paintTimer = T.paintEvery
-      emit('land', centerX(player), player.y + player.h, { r: impact })
-      if (state.phase !== 'intro') {
-        emit('paint', centerX(player), player.y + player.h, { r: T.landRadius + 16 * impact })
-      }
+      emit('land', centerX(player), feet(), { r: impact })
+      if (state.phase !== 'intro') emit('paint', centerX(player), feet(), { r: T.landRadius + 16 * impact })
     } else if (player.onGround && state.phase !== 'intro') {
       paintTimer -= STEP
       if (paintTimer <= 0) {
         paintTimer = T.paintEvery
-        emit('paint', centerX(player), player.y + player.h, { r: T.paintRadius })
+        emit('paint', centerX(player), feet(), { r: T.paintRadius })
       }
     }
 
     if (player.y > level.height + 120) {
       player.x = safe.x
       player.y = safe.y
+      player.px = player.x
+      player.py = player.y
       player.vx = 0
       player.vy = 0
+      hopping = false
       grabbed = null
-      emit('respawn', centerX(player), player.y + player.h)
+      emit('respawn', centerX(player), feet())
     }
 
     pushTimer = Math.max(0, pushTimer - STEP)
@@ -364,6 +455,14 @@ export function createEngine({ level }) {
   }
 
   function stepBodies() {
+    for (const body of bodies) {
+      if (!body.pushedNow && body.vx) {
+        body.vx = body.grounded ? approach(body.vx, 0, T.bodyFriction * STEP) : 0
+        if (body.vx && moveBodyX(body, body.vx * STEP)) settleIntoHole(body)
+        else body.vx = 0
+      }
+      body.pushedNow = false
+    }
     const order = [...bodies].sort((a, b) => b.y - a.y)
     for (const body of order) {
       const wasGrounded = body.grounded
@@ -387,6 +486,9 @@ export function createEngine({ level }) {
       if (body.y > level.height + 200) {
         body.x = body.home.x
         body.y = body.home.y
+        body.px = body.x
+        body.py = body.y
+        body.vx = 0
         body.vy = 0
       }
     }
@@ -401,13 +503,12 @@ export function createEngine({ level }) {
     }
     if (pots.length > 0 && pots.every((p) => p.done)) {
       setPhase('end')
-      villainExit = { x: state.camera.x + VIEW.width * 0.75, y: state.camera.y + VIEW.height * 0.3 }
+      villainExit = { x: camera.x + VIEW.width * 0.75, y: camera.y + VIEW.height * 0.3 }
     }
   }
 
   function stepStory() {
     const t = state.phaseTime
-    const villain = state.villain
     if (state.phase === 'intro') {
       const at = sampleTrack(intro.villainPath, t)
       if (at) {
@@ -440,6 +541,10 @@ export function createEngine({ level }) {
         villain.x = villainExit.x + 260 * k
         villain.y = villainExit.y - 420 * k * k
       }
+      if (t < STEP * 1.5) {
+        villain.px = villain.x
+        villain.py = villain.y
+      }
       villain.visible = t < endDuration * 0.8
       if (t >= endDuration) state.finished = true
     }
@@ -451,21 +556,29 @@ export function createEngine({ level }) {
     const scripted = state.phase === 'intro' ? sampleTrack(intro.cameraPath, state.phaseTime) : null
     if (scripted) return { x: clamp(scripted.x, 0, maxX), y: clamp(scripted.y, 0, maxY) }
     return {
-      x: clamp(centerX(player) + look - VIEW.width / 2, 0, maxX),
-      y: clamp(player.y + player.h - VIEW.height * 0.68, 0, maxY),
+      x: clamp(focusX + look - VIEW.width / 2, 0, maxX),
+      y: clamp(floorY - VIEW.height * T.cameraFloor, 0, maxY),
     }
   }
 
   function stepCamera() {
-    look += (player.facing * T.lookAhead - look) * (1 - Math.exp(-2.5 * STEP))
+    if (player.onGround || feet() > floorY) floorY = feet()
+    else if (feet() < floorY - T.cameraHeadroom) floorY = feet() + T.cameraHeadroom
+    focusX += (centerX(player) - focusX) * (1 - Math.exp(-T.focusRate * STEP))
+    look += (lookDir * T.lookAhead - look) * (1 - Math.exp(-T.lookRate * STEP))
     const target = cameraTarget()
-    state.camera.x += (target.x - state.camera.x) * (1 - Math.exp(-5 * STEP))
-    state.camera.y += (target.y - state.camera.y) * (1 - Math.exp(-4 * STEP))
+    const settle = state.phase === 'play' && intro.cameraPath ? ease(clamp(state.phaseTime / T.cameraReturn, 0.02, 1)) : 1
+    camera.x += (target.x - camera.x) * (1 - Math.exp(-T.cameraRateX * settle * STEP))
+    camera.y += (target.y - camera.y) * (1 - Math.exp(-T.cameraRateY * settle * STEP))
   }
 
   const idle = { left: false, right: false, jump: false, grab: false }
 
   function step(input, jumpPressed) {
+    for (const o of moving) {
+      o.px = o.x
+      o.py = o.y
+    }
     state.time += STEP
     state.phaseTime += STEP
     const controls = state.phase === 'intro' ? idle : input
@@ -474,6 +587,26 @@ export function createEngine({ level }) {
     stepPots()
     stepStory()
     stepCamera()
+  }
+
+  function publish(alpha) {
+    const place = (view, o) => {
+      view.x = mix(o.px, o.x, alpha)
+      view.y = mix(o.py, o.y, alpha)
+    }
+    const p = state.player
+    place(p, player)
+    p.vx = player.vx
+    p.vy = player.vy
+    p.onGround = player.onGround
+    p.facing = player.facing
+    p.squash = player.squash
+    p.pushing = player.pushing
+    p.grabbing = player.grabbing
+    bodies.forEach((b, i) => place(state.bodies[i], b))
+    place(state.villain, villain)
+    state.villain.visible = villain.visible
+    place(state.camera, camera)
   }
 
   function update(dt, input = idle) {
@@ -487,9 +620,15 @@ export function createEngine({ level }) {
       jumpPressed = false
     }
     if (jumpPressed) jumpBuffer = T.jumpBuffer
+    publish(accumulator / STEP)
   }
 
-  Object.assign(state.camera, cameraTarget())
+  Object.assign(camera, cameraTarget())
+  for (const o of moving) {
+    o.px = o.x
+    o.py = o.y
+  }
+  publish(1)
 
   return { state, update }
 }

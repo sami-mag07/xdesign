@@ -106,7 +106,9 @@ All `x` and `y` are top-left corners. The player is 24 by 30, a pot is a 32 by 3
 | `drain` | `x`, `y` at the villain, `r` is the duration in seconds |
 | `respawn` | `x`, `y` after a fall |
 
-Movement, for level design: a hop is 13 high at 127 pixels a second, a jump is 82 high (25 on a tap) and 120 wide, pushing runs at 70 and pulling at 60 pixels a second. Ledges of 64 and gaps of 96 are reachable. The numbers sit in `TUNING` in the engine.
+Movement, for level design, measured by `node src/game/engine/check.js`: a hop is 13 high, 3.2 a second, 126 pixels a second. A jump is 83 high (33 on a tap) and 123 wide. Pushing averages 58 and pulling 53 pixels a second. Ledges of 64 and gaps of 96 are reachable, ledges of 96 and more need a crate. A pit with a floor is at most 64 deep, a gap that must not be jumped is 160 or wider. The numbers sit in `TUNING` in the engine.
+
+A body with `returns: true` goes back to where it started once it has rested for 2 seconds inside one of the level's `lost` rectangles. That keeps the stack puzzle solvable when the small crate ends up on the ground.
 
 The level's `intro` is `{ duration, villainPath: [{ t, x, y }], drainAt, drainDuration, cameraPath }`, an optional `outro` is `{ duration, villainPath }`. Bodies take an optional `mass` and `pushable`. The engine does not read `zones`, they are for the renderer.
 
