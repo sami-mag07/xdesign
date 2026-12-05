@@ -164,7 +164,7 @@ The crane body has `color`, the palette colour most of the drawing was made in, 
 
 More level fields: `palette`, `night { from, to }`, `door { x, y, w, h }`, `perch`, solids with `oneWay: true`. More script steps: `next`, `visible`, `hint`, `creative` as true, false or `{ zoom }`, `rise { for }`, `burst { x, y }`, and `done` also takes `{ enter: true }` and `{ gift: true }`. More events: `color`, `stroke`, `enter`, `level`, `gift`, `rise`, `burst`.
 
-Characters, measured: Pip jumps 83 high and 120 wide. Boing with the double jump reaches 141 high and 200 wide. Brick pushes twice as fast and is the only one who can shove planks.
+Four figures are playable: Lovabelle calls the crane with half the drawing, Fig paints twice as wide, Schnatti has a double jump (141 high, 200 wide instead of 83 and 120), Dock pushes twice as fast and is the only one who can shove planks.
 
 Characters are listed in `src/game/characters.js`: `{ id, name, ability, tuning }`, optionally with `image`, `color` and `face { x, y, size }`. A character with `image` takes its body from a file you provide, `public/characters/<id>.svg` or `.png`, drawn unchanged. The game adds two dot eyes and a mouth at `face` and the same squash and stretch as the main figure. Without the file a plain shape in `color` stands in. The engine applies `tuning` on top of its own numbers, the renderer draws the figure by `id`.
 
