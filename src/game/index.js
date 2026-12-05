@@ -1,6 +1,7 @@
 import { createEngine } from './engine/index.js'
 import { testLevel } from './engine/testLevel.js'
 import { characters } from './characters.js'
+import voices from './sound/voices.json'
 
 export const SCREEN = { width: 640, height: 486 }
 
@@ -77,6 +78,21 @@ export function mountGame(container) {
   }
   if (!uiModule?.drawMenu || params.has('nomenu')) start()
 
+  let spoken = null
+  let voice = null
+  let heard = false
+  const speak = (bubble) => {
+    const key = bubble ? `${bubble.who}:${bubble.text}` : null
+    if (key === spoken) return
+    spoken = key
+    voice?.pause()
+    voice = null
+    if (!key || !heard || !voices[key]) return
+    voice = new Audio(voices[key])
+    voice.volume = 0.9
+    voice.play().catch(() => {})
+  }
+
   let pointer = null
   const point = (e) => {
     const box = canvas.getBoundingClientRect()
@@ -103,6 +119,7 @@ export function mountGame(container) {
       else if (KEYS.start.includes(e.code) || e.code === 'Space') start()
     }
     held.add(e.code)
+    heard = true
     sound?.setMuted(false)
   }
   const up = (e) => held.delete(e.code)
@@ -142,6 +159,7 @@ export function mountGame(container) {
       else drawDebug(ctx, state, level)
       uiModule?.drawHud?.(ctx, state)
       sound?.handle(state.events)
+      speak(state.bubble)
     }
     frame = requestAnimationFrame(tick)
   }
@@ -150,6 +168,7 @@ export function mountGame(container) {
   return {
     destroy() {
       cancelAnimationFrame(frame)
+      voice?.pause()
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', clear)
