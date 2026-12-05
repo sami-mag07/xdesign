@@ -21,6 +21,9 @@ const KEYS = {
   creative: ['v', 'V'],
   action: [' '],
   start: ['Enter'],
+  next: ['e', 'E'],
+  prev: ['q', 'Q'],
+  pick: ['1', '2', '3', '4', '5'],
 }
 const GAME_KEYS = new Set(Object.values(KEYS).flat())
 
@@ -63,12 +66,13 @@ export function mountGame(container) {
 
   const params = new URLSearchParams(window.location.search)
   const lookOnly = params.has('look') && lookModule?.drawLookTest
-  const level = params.has('testlevel') || !levelModule?.level ? testLevel : levelModule.level
+  const levels = params.has('testlevel') || !levelModule?.levels ? [testLevel] : levelModule.levels
+  const level = levels[0]
   const renderer = artModule?.createRenderer?.({ level })
   const menu = { characters, index: 0, time: 0 }
   let engine = null
   const start = () => {
-    engine = createEngine({ level, character: characters[menu.index] })
+    engine = createEngine({ level, levels, character: characters[menu.index] })
   }
   if (!uiModule?.drawMenu || params.has('nomenu')) start()
 
@@ -127,6 +131,8 @@ export function mountGame(container) {
         grab: pressed('grab'),
         creative: pressed('creative'),
         action: pressed('action'),
+        pick: KEYS.pick.findIndex((k) => held.has(k)) + 1 || null,
+        cycle: (pressed('next') ? 1 : 0) - (pressed('prev') ? 1 : 0),
         pointer,
       })
       const { state } = engine
