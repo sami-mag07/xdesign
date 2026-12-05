@@ -1,5 +1,5 @@
 import {
-  PAL, TONE, COLOUR, GREY_BACK, GREY_NEAR, GREY_PLAY, DUSK, NIGHT, NIGHT_GREY_BACK, NIGHT_GREY_NEAR, NIGHT_GREY_PLAY, blend,
+  PAL, TONE, SKY_MORNING, COLOUR, GREY_BACK, GREY_NEAR, GREY_PLAY, DUSK, NIGHT, NIGHT_GREY_BACK, NIGHT_GREY_NEAR, NIGHT_GREY_PLAY, blend,
   css, mix, rng, makeCanvas, fill, box, disc, ground, pile, crate, pawn, pawnShadow, buildOverlay, createMatte,
 } from './kit.js'
 import {
@@ -19,6 +19,9 @@ const STARS = 46
 const FIREFLIES = 9
 const LEAVES = 3
 const CLOSE_GAP = 2100
+const RISE_TONES = [PAL.coral, PAL.mustard, PAL.blue, PAL.pink, PAL.violet]
+const RAIN_TIME = 4
+const RAIN_DROPS = 36
 const DRAIN_REACH = 900
 const POP_TIME = 0.45
 const HIGH_LANDING = 0.5
@@ -168,8 +171,10 @@ function createScene(level) {
     theme: play,
     back,
   })
-  const grey = build(GREY_BACK, GREY_NEAR, GREY_PLAY)
-  const colour = build(COLOUR, COLOUR, COLOUR)
+  const morning = level.color === 0 && !level.night
+  const grey = build(GREY_BACK, GREY_NEAR, GREY_PLAY, morning ? { ...GREY_BACK, sky: SKY_MORNING, greySky: GREY_BACK.ink } : GREY_BACK)
+  const colour = build(COLOUR, COLOUR, COLOUR, morning ? { ...COLOUR, sky: SKY_MORNING } : COLOUR)
+  const skyTone = morning ? SKY_MORNING.top : PAL.sky
   const front = layerCanvas(widthFor(DRIFT.front), VIEW_H, drawFrontLayer, COLOUR)
   const shafts = layerCanvas(widthFor(DRIFT.mid), VIEW_H, drawShaftLayer, COLOUR)
   const greySky = c => mix(c, GREY_BACK.ink(c), 0.4)
@@ -211,6 +216,8 @@ function createScene(level) {
   const blooms = new Map()
   let craneSeen = null
   let flinchAt = -10
+  let riseJob = null
+  let burstJob = null
   const puffs = []
   const noise = rng(77)
 
@@ -228,7 +235,29 @@ function createScene(level) {
     if (event.type === 'drain') {
       drainJob = { t: 0, time: Math.max(0.1, event.r ?? 5) }
       cover = 'mixed'
-    } else if (event.type === 'flood' || event.type === 'burst') {
+    } else if (event.type === 'rise') {
+      riseJob = { x: event.x, y: event.y, at: state.time, time: Math.max(0.2, event.r ?? 1.5) }
+    } else if (event.type === 'burst') {
+      burstJob = { x: event.x, y: event.y, at: state.time }
+      riseJob = null
+      if (cover !== 'full') cover = 'mixed'
+      mask.grow({ x: event.x, y: event.y, r: 150, time: 0.5 })
+    } else if (event.type === 'flood') {
+      if (burstJob && state.time - burstJob.at < 6 && cover !== 'full') {
+        cover = 'mixed'
+        flooded = true
+        mask.grow({
+          x: burstJob.x,
+          y: burstJob.y,
+          r: Math.hypot(worldW, worldH),
+          time: Math.max(0.5, event.r ?? 2),
+          then: () => {
+            mask.fill()
+            cover = 'full'
+          },
+        })
+        return
+      }
       floodAt = state.time
     } else if ((event.type === 'land' || event.type === 'hop') && !event.id) {
       if (event.type === 'land' && (event.r ?? 0) >= HIGH_LANDING) dust(event.x, event.y, event.r > 0.8 ? 3 : 2)
@@ -410,7 +439,7 @@ function createScene(level) {
       }
       ctx.restore()
     }
-    const skyTop = set === colour ? set.back.sky.top : set.back.ink(PAL.sky)
+    const skyTop = set === colour ? skyTone : set.back.ink(skyTone)
     ctx.fillStyle = css(after ? mix(skyTop, after.back.greySky ? after.back.greySky(after.back.sky.top) : after.back.sky.top, night) : skyTop)
     ctx.fillRect(-VIEW_W, -VIEW_H, VIEW_W * 3, VIEW_H * 3)
     if (after && set === colour) {
@@ -470,8 +499,7 @@ function createScene(level) {
     const dt = clamp(state.time - c.last, 0, 0.05)
     c.last = state.time
     const hookX = b.hookX ?? cx
-    const hookY = Math.max(state.camera.y + 96, b.hookY ?? b.y + b.h)
-    c.trolley += (hookX - c.trolley) * Math.min(1, dt * 5)
+    const hookY = b.hookY ?? b.y + b.h
     const pull = (c.hookY - hookY) / Math.max(dt, 0.001)
     c.hookY = hookY
     for (const body of state.bodies ?? []) {
@@ -484,12 +512,8 @@ function createScene(level) {
     }
     c.dipSpeed += (-c.dip * 140 - c.dipSpeed * 6 + clamp(pull, -200, 200) * 0.02) * dt
     c.dip += c.dipSpeed * dt
-    const slide = 1 - ease(clamp((state.time - c.at) / 0.6, 0, 1))
     const side = cx + 150 < worldW - 60 ? 1 : -1
-    ctx.save()
-    ctx.translate(side * slide * 420, 0)
-    towerCrane(ctx, th, { tone: toneOf(b.color, PAL.mustard), mastX: cx + side * 150, groundY: Math.min(c.ground, worldH), jibY: state.camera.y + 64, trolleyX: c.trolley - side * slide * 420, hookX: hookX - side * slide * 420, hookY, dip: clamp(c.dip, -6, 10) })
-    ctx.restore()
+    towerCrane(ctx, th, { tone: toneOf(b.color, PAL.mustard), mastX: cx + side * 150, groundY: Math.min(c.ground, worldH), jibY: b.y + 4, trolleyX: b.x + b.w / 2, hookX, hookY: b.hookY ?? b.y + b.h, dip: clamp(c.dip, -6, 10) })
   }
 
   function drawCreative(ctx, state, flowers, theme) {
@@ -620,7 +644,55 @@ function createScene(level) {
       ctx.fill()
     }
     if (bird) owl(ctx, bird.x, bird.y, state.time, bird)
+    if (riseJob) {
+      const k = clamp((state.time - riseJob.at) / riseJob.time, 0, 1)
+      const head = riseJob.y - (riseJob.y - camY + 60) * ease(k)
+      ctx.lineCap = 'round'
+      RISE_TONES.forEach((tone, i) => {
+        ctx.strokeStyle = css(tone)
+        ctx.lineWidth = 11 - i * 1.5
+        ctx.beginPath()
+        for (let y = riseJob.y; y >= head; y -= 8) {
+          const x = riseJob.x + Math.sin(y * 0.03 + i * 1.6 + state.time * 7) * (7 + i * 3) * Math.min(1, (riseJob.y - y) / 60)
+          if (y === riseJob.y) ctx.moveTo(x, y)
+          else ctx.lineTo(x, y)
+        }
+        ctx.stroke()
+      })
+    }
+    if (burstJob) {
+      const t = state.time - burstJob.at
+      if (t < 0.7) {
+        const k = t / 0.7
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2 + 0.2
+          const d = 30 + 190 * ease(k)
+          fill(ctx, disc(burstJob.x + Math.cos(a) * d, burstJob.y + Math.sin(a) * d, 13 * (1 - k) + 3), RISE_TONES[i % RISE_TONES.length])
+        }
+        fill(ctx, disc(burstJob.x, burstJob.y, 26 + 60 * k), PAL.cream, 1 - k)
+      }
+    }
     ctx.restore()
+    if (burstJob) {
+      const t = state.time - burstJob.at
+      const fade = clamp((RAIN_TIME - t) / 1.2, 0, 1) * clamp(t / 0.5, 0, 1)
+      if (fade > 0) {
+        ctx.lineCap = 'round'
+        ctx.lineWidth = 3.5
+        for (let i = 0; i < RAIN_DROPS; i++) {
+          const speed = 250 + ((i * 37) % 130)
+          const x = (i * 97.3) % VIEW_W
+          const y = ((i * 61.7 + t * speed) % (VIEW_H + 40)) - 20
+          ctx.strokeStyle = css(RISE_TONES[i % RISE_TONES.length], fade)
+          ctx.beginPath()
+          ctx.moveTo(x, y)
+          ctx.lineTo(x - 1.5, y + 11)
+          ctx.stroke()
+        }
+      } else if (t > RAIN_TIME) {
+        burstJob = null
+      }
+    }
 
     const frontY = tall ? (worldH - VIEW_H - camY) * DRIFT.front : -camY
     const lean = SWAY.front * Math.sin(state.time * 0.7)
@@ -666,6 +738,20 @@ function createScene(level) {
       ctx.translate(nudge, 0)
       drawBody(ctx, theme, b)
       ctx.restore()
+    }
+    if (state.drawing?.active) {
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.lineWidth = 5
+      for (const line of state.drawing.strokes ?? []) {
+        const points = line.points ?? line
+        if (!points?.length) continue
+        ctx.strokeStyle = css(toneOf(line.color, PAL.coral))
+        ctx.beginPath()
+        points.forEach((p, k) => (k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)))
+        if (points.length === 1) ctx.lineTo(points[0].x + 0.1, points[0].y)
+        ctx.stroke()
+      }
     }
     if (cursor) drawBrush(ctx, cursor.x, cursor.y, 0.6, -0.7, paint, true, state.time)
     ctx.restore()

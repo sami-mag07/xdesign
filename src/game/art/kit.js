@@ -32,6 +32,7 @@ const dusk = c => [c[0] * 0.42 + 8, c[1] * 0.5 + 16, c[2] * 0.62 + 48]
 
 export const SKY_DAY = { top: PAL.sky, low: PAL.skyLight, orb: mix(PAL.skyLight, PAL.cream, 0.7), cloud: PAL.cream }
 export const SKY_DUSK = { top: [240, 128, 110], low: [255, 186, 128], orb: [255, 226, 170], cloud: [255, 206, 170] }
+export const SKY_MORNING = { top: [232, 212, 236], low: [255, 238, 196], orb: [255, 250, 226], cloud: [255, 244, 232] }
 export const SKY_NIGHT = { top: [20, 28, 82], low: [42, 58, 126], orb: [236, 232, 214], cloud: [58, 74, 140] }
 
 const plain = c => c

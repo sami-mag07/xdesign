@@ -142,7 +142,9 @@ function createBot(level) {
       if (Math.abs(s.cursor.x - cx) > 30) return steer(s, cx, cy, 12)
       if (s.cursor.x > cx + 12) sweep = -1
       if (s.cursor.x < cx - 12) sweep = 1
-      return `A${sweep > 0 ? 'R' : 'L'}`
+      const rowY = cy + sweep * 5
+      const row = s.cursor.y < rowY - 1.5 ? 'D' : s.cursor.y > rowY + 1.5 ? 'U' : ''
+      return `A${sweep > 0 ? 'R' : 'L'}${row}`
     },
     until: (s) => s.flowers.find((o) => o.id === id).painted,
   })
