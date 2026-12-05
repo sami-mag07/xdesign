@@ -61,7 +61,7 @@ function sameOriginVideo() {
   if (!value) return null
   try {
     const url = new URL(value, window.location.origin)
-    return url.origin === window.location.origin ? url.pathname + url.search : null
+    return url.origin === window.location.origin ? url.href : null
   } catch {
     return null
   }
