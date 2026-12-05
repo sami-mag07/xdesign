@@ -38,7 +38,7 @@ export const greyForest = {
     ledge(33, 37),
     ledge(42, 48),
     ledge(45, 48, 2),
-    ledge(55, 59),
+    ledge(56, 59),
     ledge(73, 76),
     ledge(76, 80, 2),
     ledge(90, 94),
