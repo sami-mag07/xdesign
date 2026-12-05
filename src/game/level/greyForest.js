@@ -99,7 +99,7 @@ export const greyForest = {
       id: 'energy',
       at: 30,
       until: 36,
-      done: { energy: 0.85 },
+      done: { energy: 0.75 },
       script: [{ t: 0, owl: { mood: 'angry' } }],
     },
     {
