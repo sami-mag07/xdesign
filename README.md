@@ -166,7 +166,7 @@ More level fields: `palette`, `night { from, to }`, `door { x, y, w, h }`, `perc
 
 Characters, measured: Pip jumps 83 high and 120 wide. Boing with the double jump reaches 141 high and 200 wide. Brick pushes twice as fast and is the only one who can shove planks.
 
-Characters are listed in `src/game/characters.js`: `{ id, name, ability, tuning }`. The engine applies `tuning` on top of its own numbers, the renderer draws the figure by `id`.
+Characters are listed in `src/game/characters.js`: `{ id, name, ability, tuning }`, optionally with `image`, `color` and `face { x, y, size }`. A character with `image` takes its body from a file you provide, `public/characters/<id>.svg` or `.png`, drawn unchanged. The game adds two dot eyes and a mouth at `face` and the same squash and stretch as the main figure. Without the file a plain shape in `color` stands in. The engine applies `tuning` on top of its own numbers, the renderer draws the figure by `id`.
 
 Keys: arrows or A and D, jump on Space, Up or W, grab on Shift or X, creative mode on V. In the menu left, right and Enter.
 
