@@ -1,0 +1,880 @@
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  /* The app is always full-window; only the info overlay scrolls. This also hides the brief
+     overflow from the elements Mermaid adds to <body> to measure diagrams. */
+  overflow: hidden;
+  background: #3b3456;
+  font-family: system-ui, -apple-system, sans-serif;
+  color: #f3eefc;
+  /* touch: no pull-to-refresh or bounce while dragging the room, no grey flash on tap */
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  touch-action: manipulation;
+}
+
+/* Fixed controls keep clear of notches and the home indicator (viewport-fit=cover). */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+.shots {
+  position: fixed;
+  top: calc(16px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px;
+  max-width: calc(100% - 32px);
+  border-radius: 999px;
+  background: rgba(20, 16, 36, 0.6);
+}
+
+.shots button {
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 14px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.shots button:hover {
+  opacity: 1;
+}
+
+.shots button.active {
+  background: #f3eefc;
+  color: #2a2340;
+  opacity: 1;
+}
+
+/* Play again restarts the programme, so it sits apart from the camera shots */
+.shots button.replay {
+  margin-left: 4px;
+  background: #ff6b5a;
+  color: #fff;
+  opacity: 0.9;
+}
+
+.shots button.replay:hover {
+  opacity: 1;
+}
+
+.shot-short {
+  display: none;
+}
+
+/* Phones: short labels on one row, clear of the info button on the right */
+@media (max-width: 600px) {
+  .shots {
+    left: calc(12px + var(--safe-left));
+    right: calc(64px + var(--safe-right));
+    transform: none;
+    max-width: none;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 2px;
+  }
+
+  .shots button {
+    flex: 1 1 auto;
+    padding: 9px 8px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .shots button.replay {
+    flex: none;
+    margin-left: 2px;
+    padding: 9px 12px;
+  }
+
+  .shot-label {
+    display: none;
+  }
+
+  .shot-short {
+    display: inline;
+  }
+}
+
+/* First screen: what the show is about, and Play */
+.welcome {
+  --navy: #1d2350;
+  --coral: #ff6b5a;
+  --yellow: #ffc93c;
+  --cream: #fff6e6;
+  --display: 'Fredoka', 'Nunito', system-ui, sans-serif;
+
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  /* above the scene and the TV page, under the README overlay (.info-overlay, 10) */
+  z-index: 5;
+  box-sizing: border-box;
+  width: min(520px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 36px 36px 32px;
+  border-radius: 24px;
+  background: rgba(20, 16, 36, 0.78);
+  backdrop-filter: blur(8px);
+  text-align: center;
+}
+
+.welcome-lead {
+  max-width: 400px;
+  margin: 6px 0 0;
+  font: 500 21px/1.3 var(--display);
+  color: var(--cream);
+  text-wrap: balance;
+}
+
+.welcome p {
+  margin: 0;
+  max-width: 400px;
+  font-family: 'Nunito', system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+  color: rgba(255, 246, 230, 0.7);
+  text-wrap: balance;
+}
+
+/* the goal: three captions under their icons, plain text so they don't read as buttons */
+.welcome-points {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  width: 100%;
+  margin: 4px 0;
+  padding: 20px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  list-style: none;
+}
+
+.welcome-points li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font: 600 14px/1.3 'Nunito', system-ui, sans-serif;
+  color: rgba(255, 246, 230, 0.85);
+  white-space: pre-line;
+}
+
+.welcome-icon {
+  font-size: 30px;
+  line-height: 1;
+}
+
+.welcome-play {
+  min-width: 200px;
+  margin-top: 4px;
+  border: 0;
+  border-radius: 999px;
+  padding: 14px 40px;
+  background: var(--coral);
+  box-shadow: 0 6px 20px rgba(255, 107, 90, 0.35);
+  color: #fff;
+  font: 600 22px var(--display);
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+
+.welcome-play:hover {
+  transform: scale(1.05);
+}
+
+/* the logo scales from --lk (the cap height of "BIG"), so phones get a smaller one */
+.welcome .lockup-x {
+  --lk: 40px !important;
+}
+
+.welcome .logo-mark {
+  width: calc(var(--lk) * 1.55);
+  height: auto;
+}
+
+@media (max-width: 600px) {
+  .welcome {
+    padding: 28px 20px 20px;
+    gap: 16px;
+  }
+
+  .welcome .lockup-x {
+    --lk: 34px !important;
+  }
+
+  .welcome-lead {
+    font-size: 19px;
+  }
+
+  .welcome-points li {
+    font-size: 13px;
+  }
+
+  .welcome-icon {
+    font-size: 26px;
+  }
+
+  .welcome-play {
+    width: 100%;
+    font-size: 20px;
+  }
+}
+
+/* landscape phones: little height, so the text and Play go first */
+@media (max-height: 480px) {
+  .welcome {
+    padding: 20px 24px;
+    gap: 14px;
+  }
+
+  .welcome .lockup-x {
+    display: none;
+  }
+
+  .welcome-lead {
+    font-size: 18px;
+  }
+
+  .welcome p {
+    font-size: 14px;
+  }
+
+  .welcome-points {
+    padding-top: 10px;
+  }
+
+  .welcome-play {
+    width: auto;
+    padding: 10px 32px;
+  }
+}
+
+/* While the programme plays, the only way out of it */
+.skip-button {
+  position: fixed;
+  bottom: calc(16px + var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 16px;
+  background: rgba(20, 16, 36, 0.6);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.skip-button:hover {
+  opacity: 1;
+}
+
+.info-button {
+  position: fixed;
+  top: calc(16px + var(--safe-top));
+  right: calc(16px + var(--safe-right));
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(20, 16, 36, 0.7);
+  color: inherit;
+  font: italic 600 18px Georgia, serif;
+  cursor: pointer;
+}
+
+.info-button:hover {
+  background: rgba(20, 16, 36, 0.9);
+}
+
+/* the same height as the shots bar next to it, and an easier tap */
+@media (max-width: 600px) {
+  .info-button {
+    width: 42px;
+    height: 42px;
+  }
+}
+
+/* Full-screen overlay above the whole scene and HUD; it scrolls as one page. */
+.info-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.82);
+  backdrop-filter: blur(6px);
+  outline: none;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}
+
+.info-close {
+  position: fixed;
+  top: calc(16px + var(--safe-top));
+  right: calc(16px + var(--safe-right));
+  z-index: 11;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: inherit;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.info-close:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* Centred column: sticky contents on the side, text capped at a readable width. */
+.info-layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 760px);
+  justify-content: center;
+  gap: 56px;
+  padding: 0 32px;
+}
+
+.info-toc {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  box-sizing: border-box;
+  max-height: 100vh;
+  padding: 48px 0 32px;
+  font-size: 14px;
+  /* still scrolls on short windows, but without a second visible scrollbar */
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.info-toc::-webkit-scrollbar {
+  display: none;
+}
+
+.info-toc-title {
+  margin: 0 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.55;
+}
+
+.info-toc ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.info-toc li a {
+  display: block;
+  margin-left: -1px;
+  padding: 5px 0 5px 14px;
+  border-left: 2px solid transparent;
+  color: rgba(243, 238, 252, 0.65);
+  text-decoration: none;
+  line-height: 1.35;
+}
+
+.info-toc li.level-3 a {
+  padding-left: 28px;
+  font-size: 13px;
+}
+
+.info-toc li a:hover {
+  color: #fff;
+}
+
+.info-toc li.active a {
+  border-left-color: #b9a6ff;
+  color: #fff;
+}
+
+.readme {
+  padding: 32px 0 96px;
+  font-size: 16px;
+  line-height: 1.7;
+  color: #e6e0f5;
+}
+
+@media (max-width: 960px) {
+  .info-layout {
+    grid-template-columns: minmax(0, 760px);
+    padding: 0 calc(16px + var(--safe-right)) 0 calc(16px + var(--safe-left));
+  }
+
+  .info-toc {
+    display: none;
+  }
+
+  /* room for the close button above the logo */
+  .readme {
+    padding-top: calc(64px + var(--safe-top));
+    padding-bottom: calc(64px + var(--safe-bottom));
+  }
+}
+
+@media (max-width: 600px) {
+  .readme {
+    font-size: 15px;
+    line-height: 1.65;
+  }
+
+  .readme h2 {
+    font-size: 20px;
+  }
+
+  .readme table {
+    font-size: 13px;
+  }
+
+  .readme th,
+  .readme td {
+    padding: 6px 8px;
+  }
+
+  /* image grids: tighter cells, so the pictures stay as big as possible */
+  .readme td:has(img) {
+    padding: 3px;
+  }
+
+  /* diagrams scroll sideways rather than shrinking until the labels can't be read */
+  .readme .diagram {
+    padding: 12px;
+    text-align: left;
+  }
+
+  .readme .diagram svg {
+    min-width: 600px;
+  }
+}
+
+.readme h1,
+.readme h2,
+.readme h3 {
+  line-height: 1.25;
+  color: #fff;
+  scroll-margin-top: 16px;
+}
+
+.readme h1 {
+  font-size: 30px;
+  margin: 24px 0 12px;
+}
+
+.readme h2 {
+  font-size: 22px;
+  margin: 40px 0 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.readme h3 {
+  font-size: 17px;
+  margin: 28px 0 8px;
+}
+
+.readme a {
+  color: #b9a6ff;
+}
+
+.readme .file-link,
+.readme code {
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 13px;
+}
+
+.readme :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.readme pre {
+  overflow-x: auto;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: #120f22;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.readme img,
+.readme video {
+  display: block;
+  max-width: 100%;
+  margin: 16px 0;
+  border-radius: 8px;
+}
+
+.readme table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 16px 0;
+  font-size: 14px;
+  display: block;
+  overflow-x: auto;
+}
+
+.readme th,
+.readme td {
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  text-align: left;
+  vertical-align: top;
+}
+
+.readme th {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+/* Image grids (raw HTML tables in the README): equal columns that fill the width */
+.readme table:has(img, video) {
+  display: table;
+  table-layout: fixed;
+}
+
+.readme td img,
+.readme td video {
+  width: 100%;
+  margin: 0;
+}
+
+.readme .diagram {
+  margin: 16px 0;
+  padding: 16px;
+  border-radius: 8px;
+  background: #120f22;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.readme .diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.readme .diagram.loading {
+  font-size: 13px;
+  opacity: 0.6;
+}
+
+.drop-hint {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(20, 16, 36, 0.6);
+  font-size: 20px;
+  pointer-events: none;
+}
+
+/* ---------- TV remote (channels, logo intro, news show) ---------- */
+.tv-controls {
+  position: fixed;
+  top: 64px;
+  right: 16px;
+  /* above the scene and the TV page, under the README overlay (.info-overlay, 10) */
+  z-index: 5;
+  width: 290px;
+  max-height: calc(100% - 140px);
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(20, 16, 36, 0.78);
+  backdrop-filter: blur(8px);
+  font-size: 13px;
+}
+
+.tv-controls button {
+  border: 0;
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tv-controls button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.tv-controls button.active {
+  background: #f3eefc;
+  color: #1d1832;
+}
+
+.tvc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.tvc-head strong {
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+
+.tvc-label {
+  margin: 12px 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  opacity: 0.6;
+}
+
+.tvc-seg,
+.tvc-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tvc-seg button,
+.tvc-row button {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.tvc-row {
+  margin-top: 8px;
+}
+
+.tvc-list {
+  display: grid;
+  gap: 4px;
+}
+
+.tvc-list button {
+  text-align: left;
+  border-left: 4px solid var(--accent);
+  line-height: 1.3;
+}
+
+.tvc-list button span {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+}
+
+.tvc-list button.active span {
+  color: #1d1832;
+}
+
+.tvc-wide {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.tvc-note {
+  margin: 10px 0 0;
+  opacity: 0.7;
+}
+
+.tv-controls kbd {
+  font: 600 10px ui-monospace, Menlo, monospace;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(127, 127, 127, 0.25);
+}
+
+@media (max-width: 700px) {
+  .tv-controls {
+    top: auto;
+    bottom: 64px;
+    max-height: 45%;
+  }
+}
+
+/* ---------- live HTML on the CRT (TVFeed in Room.jsx) ---------- */
+.tv-feed {
+  position: relative;
+  overflow: hidden;
+  background: #08090b;
+  /* the tube face is slightly rounded */
+  border-radius: 7% / 9%;
+}
+
+.tv-feed-picture {
+  position: absolute;
+  inset: 0;
+  filter: saturate(1.15) contrast(1.06);
+  transform-origin: center;
+}
+
+/* power on: a dot opens into a line, the line opens into the picture. Power off reverses. */
+.tv-feed.on .tv-feed-picture {
+  animation: tube-on 0.75s ease-out both;
+}
+
+.tv-feed.off .tv-feed-picture {
+  animation: tube-off 0.45s ease-in both;
+}
+
+@keyframes tube-on {
+  0% {
+    transform: scale(0.01, 0.006);
+    filter: brightness(6);
+  }
+  35% {
+    transform: scale(1, 0.006);
+    filter: brightness(5);
+  }
+  100% {
+    transform: none;
+    filter: saturate(1.15) contrast(1.06);
+  }
+}
+
+@keyframes tube-off {
+  0% {
+    transform: none;
+  }
+  65% {
+    transform: scale(1, 0.006);
+    filter: brightness(5);
+  }
+  100% {
+    transform: scale(0.01, 0.006);
+    filter: brightness(6);
+    opacity: 0;
+  }
+}
+
+/* a burst of static when the channel changes */
+.tv-feed-static {
+  position: absolute;
+  inset: -50%;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.4 -0.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-color: #222;
+  opacity: 0;
+  animation: static 0.45s steps(1) both;
+}
+
+@keyframes static {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  20% {
+    transform: translate(-7%, 4%);
+  }
+  40% {
+    transform: translate(5%, -6%);
+  }
+  60% {
+    opacity: 0.9;
+    transform: translate(-3%, 7%);
+  }
+  80% {
+    opacity: 0.5;
+    transform: translate(6%, 2%);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.tv-feed.off .tv-feed-static {
+  display: none;
+}
+
+/* scanlines, glass reflection and the darker curved edges of the tube */
+.tv-feed-glass {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 30% 20%, rgba(255, 255, 255, 0.12), transparent 40%),
+    radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.6));
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.7);
+  animation: flicker 0.12s infinite alternate;
+}
+
+@keyframes flicker {
+  to {
+    opacity: 0.92;
+  }
+}
+
+/* the labs pages fill the screen instead of sitting on a cream page */
+.labs.tv-labs {
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+
+.tv-labs .intro,
+.tv-labs .stage {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.tvc-row-inline {
+  display: flex;
+  gap: 4px;
+}
+
+.tvc-power i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 3px;
+  border-radius: 50%;
+  background: #8a2a2a;
+  vertical-align: 1px;
+}
+
+.tvc-power.on i {
+  background: #7dff8a;
+  box-shadow: 0 0 6px #7dff8a;
+}
+
+.tvc-sound:not(.on) {
+  color: #ffb3a8;
+}
+
+.tv-controls button.tvc-sound.on {
+  background: rgba(125, 255, 138, 0.18);
+}
