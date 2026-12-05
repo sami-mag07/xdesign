@@ -133,7 +133,7 @@ function drawSign(ctx, state) {
   ctx.roundRect(x - size / 2 + 4, top + 3, size - 8, 5, 3)
   ctx.fill()
   ctx.globalAlpha = 1
-  text(ctx, key, x + 1, top + size / 2 + 2, 16, INK)
+  text(ctx, key, x + 1, top + size / 2 + 2, key.length > 1 ? 10 : 16, INK)
   ctx.fillStyle = PAPER
   ctx.beginPath()
   ctx.moveTo(x - 6, y + depth + size - 1)

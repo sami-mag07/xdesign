@@ -21,6 +21,7 @@ const cloud = (id, cx, cy) => ({ id, kind: 'cloud', x: cx * G, y: cy * G, w: 3 *
 const owlAt = (x, y) => ({ x: x * G, y: y * G })
 const HOVER = owlAt(11, 4.5)
 const PERCH = owlAt(13, 5.5)
+const NUDGE = { after: 12, every: 20, bubble: { who: 'owl', text: "You're still missing colour in your world. How does it feel?", for: 4 } }
 const PAINT_HINT = { who: 'hint', text: 'Out of energy. Paint the flowers.', for: 8 }
 
 export const greyForest = {
@@ -98,7 +99,7 @@ export const greyForest = {
       at: 20,
       until: 30,
       done: { energy: 0.5 },
-      script: [{ t: 0, creative: { zoom: 1.2 }, bubble: PAINT_HINT }],
+      script: [{ t: 0, creative: { zoom: 1.2 }, bubble: PAINT_HINT, idle: NUDGE }],
     },
     {
       id: 'energy',
@@ -119,7 +120,7 @@ export const greyForest = {
       at: 40,
       until: 43,
       script: [
-        { t: 0, bubble: { who: 'owl', text: "Ugh. Colour. I'm out.", for: 2.2 } },
+        { t: 0, idle: null, bubble: { who: 'owl', text: "Ugh. Colour. I'm out.", for: 2.2 } },
         { t: 0.9, owl: { path: [{ t: 0, ...PERCH }, { t: 1.6, ...owlAt(22, -4) }] } },
       ],
     },
@@ -135,7 +136,7 @@ export const greyForest = {
         { t: 1.3, bubble: { who: 'owl', text: 'Painting again? Not on my watch.', for: 2.8 } },
         { t: 2.2, throw: { ids: ['plankA', 'plankB', 'plankC'] } },
         { t: 4.2, owl: { path: [{ t: 0, ...owlAt(23.5, 2) }, { t: 1.2, ...owlAt(33, -4) }] } },
-        { t: 4.6, lock: false, creative: true, gate: (PLANKS + 4) * G },
+        { t: 4.6, lock: false, creative: true, gate: (PLANKS + 4) * G, sign: { x: (PLANKS - 2) * G, y: FLOOR - 4 * G, key: 'V' } },
         { t: 4.6, drawing: { x: (PLANKS - 3) * G, y: 2 * G, w: 9 * G, h: 6 * G } },
         { t: 4.8, bubble: { who: 'hint', text: 'Too heavy? Draw a crane.' } },
         { t: 5.6, owl: null },
@@ -146,7 +147,7 @@ export const greyForest = {
       at: 63,
       until: 81,
       done: { reach: CLOUD_HINT },
-      script: [{ t: 0, gate: null, drawing: null, owl: null, mood: 'happy' }],
+      script: [{ t: 0, gate: null, drawing: null, owl: null, sign: null, mood: 'happy' }],
     },
     {
       id: 'run',
